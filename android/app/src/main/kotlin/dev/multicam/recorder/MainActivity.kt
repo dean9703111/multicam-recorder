@@ -1,6 +1,7 @@
 package dev.multicam.recorder
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
@@ -294,7 +295,11 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backWhileRecording)
     }
 
-    @Deprecated("Android 12 和舊的返回鍵還是走這裡")
+    // 返回鍵兩種做法都要有：Android 12～15（這個 App 沒有在 manifest 打開 enableOnBackInvokedCallback）走這裡，
+    // target 36 的 App 在 Android 16 起走 blockBack 註冊的 OnBackInvokedCallback。所以這裡刻意用舊的 API，不是漏改。
+    @Deprecated("Android 12～15 的返回鍵和返回手勢還是走這裡")
+    @Suppress("DEPRECATION")
+    @SuppressLint("GestureBackNavigation")
     override fun onBackPressed() {
         if (recording != null || photo != null) toast(backMessage()) else super.onBackPressed()
     }
