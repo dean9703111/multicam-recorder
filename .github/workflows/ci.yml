@@ -44,6 +44,7 @@ jobs:
       - run: npm run check
       - run: npm run test:app-update
       - run: npm run test:camera
+      - run: npm run test:photo
       - run: npm run smoke-test
 
   android:

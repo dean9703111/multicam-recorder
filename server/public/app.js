@@ -96,6 +96,36 @@ function guideStyle(guide, frameRatio) {
   if (!r || Math.abs(r - frameRatio) < 0.01) return null;
   return r < frameRatio ? { width: `${(r / frameRatio) * 100}%` } : { height: `${(frameRatio / r) * 100}%` };
 }
+// ---------- 拍照 ----------
+
+// 正在倒數或拍攝（手機還沒回報拍完）
+const isCapturing = (e) => e.state === 'capturing';
+// 連拍每台幾張：秒數 ÷ 間隔
+const burstCount = (state) => Math.min(state.photoOptions.maxPhotos, Math.round((state.settings.burstSeconds * 1000) / state.settings.burstIntervalMs));
+// 連拍裡第 index 張的檔名（和電腦端 photo.ts 的 burstFileName 一樣）
+const shotName = (e, index) => (e.mode === 'burst' ? `${e.name}_${String(index + 1).padStart(3, '0')}.jpg` : e.name);
+// 照片的狀態借用影片的顏色：拍攝中像錄影中、傳輸中一樣、完成是綠的
+const PHOTO_CHIP = { capturing: 'recording', uploading: 'finishing', ready: 'ready', failed: 'failed' };
+
+// 拍照進行到哪：還沒開始倒數、倒數剩幾秒、連拍到第幾張（照時間推算，手機實際拍到的以回報為準）、拍完等手機回報
+function photoPhase(e, t) {
+  if (t < e.startAt) return { kind: 'preparing' };
+  if (t < e.captureAt) return { kind: 'countdown', sec: Math.ceil((e.captureAt - t) / 1000) };
+  const n = e.intervalMs ? Math.floor((t - e.captureAt) / e.intervalMs) + 1 : 1;
+  if (e.mode === 'burst' && n <= e.count) return { kind: 'shooting', n, count: e.count };
+  return { kind: 'saving', n: 1 };
+}
+
+// 拍照設定做不到的手機：App 太舊不能拍照、沒有閃光燈（只顯示螢幕上的倒數）
+function photoNotes(state) {
+  const notes = [];
+  for (const d of state.devices.filter((x) => x.online)) {
+    if (!d.features.includes('photo')) notes.push(tr('photo.oldApp', { name: d.name }));
+    else if (state.settings.photoFlash && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
+  }
+  return notes;
+}
+
 // 段數：同一次按開始錄的算一段
 const countTakes = (files) => new Set(files.map((f) => f.takeId)).size;
 const sumBytes = (files) => files.reduce((n, f) => n + ((f.state === 'ready' ? f.size : f.receivedBytes) ?? 0), 0);
@@ -284,6 +314,18 @@ function App() {
     }
   };
   const stop = (deviceIds) => run(() => post('/api/record/stop', { deviceIds }));
+  // 拍照：照「拍照」選單的設定（單張或連拍、倒數幾秒），每台手機同時拍
+  const takePhoto = async (deviceIds) => {
+    try {
+      const r = await post('/api/photo/start', { deviceIds });
+      if (r.skipped?.length) notify(listJoin(r.skipped), 'warn');
+    } catch (e) {
+      if (!e.data?.needProject) return notify(e.message, 'error');
+      setModal({ kind: 'newProject' });
+      notify(tr('toast.needProjectPhoto'), 'warn');
+    }
+  };
+  const cancelPhoto = () => run(() => post('/api/photo/cancel'));
   const closeModal = () => setModal(null);
   // 先把正在播放的影片關掉再搬，Windows 上檔案開著時可能搬不動
   const trash = async (ids) => {
@@ -328,7 +370,7 @@ function App() {
     return () => window.removeEventListener('pointerdown', close);
   }, [menu]);
 
-  // 快捷鍵：R 全部開始、S 全部停止。在要打字的欄位裡、或按著 ⌘/Ctrl（例如 ⌘R 重新整理）時不觸發；
+  // 快捷鍵：R 全部開始、S 全部停止、P 全部拍照。在要打字的欄位裡、或按著 ⌘/Ctrl（例如 ⌘R 重新整理）時不觸發；
   // 單選鈕、滑桿（例如剛調完變焦）不用打字，照樣有效。
   // R／S 永遠有效：選單開著就先關掉再執行；對話框開著時提醒先關掉，不會按了沒反應。
   useEffect(() => {
@@ -344,11 +386,12 @@ function App() {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       if (e.target.closest?.('textarea, select, input:not([type=radio], [type=checkbox], [type=range])')) return;
       const k = e.key.toLowerCase();
-      if (k !== 'r' && k !== 's') return;
+      if (k !== 'r' && k !== 's' && k !== 'p') return;
       if (modal) return notify(tr('toast.modalOpen'), 'warn');
       if (menu) setMenu(null);
       if (k === 'r') start();
-      else stop();
+      else if (k === 's') stop();
+      else takePhoto();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -431,6 +474,15 @@ function App() {
   // 每台都在錄的時候，按不了的開始鈕換成 REC 讀數，頂列在筆電的寬度才排得下
   const showStart = !recInfo || canStart;
   const outdated = state.devices.filter((d) => d.online && isOlder(d.appVersion, state.latestAppVersion));
+  // 拍照：倒數或拍攝中的，和還有沒有手機可以拍（沒在錄影、沒在拍照、相機開著、App 支援拍照）
+  const capturing = state.photos.filter(isCapturing);
+  const canPhoto = online.some(
+    (d) =>
+      d.features.includes('photo') &&
+      d.status.cameraReady !== false &&
+      !state.files.some((f) => f.deviceId === d.id && isActive(f)) &&
+      !capturing.some((e) => e.deviceId === d.id),
+  );
   // 已經移除、但在這個專案裡還有影片的手機，也列出來（影片才不會像是不見了）
   const removed = state.removedDevices.map((r) => ({ ...r, online: false, status: {}, features: [], camera: null, removed: true }));
 
@@ -472,6 +524,13 @@ function App() {
           onClose=${() => setMenu(null)}
           run=${run}
         />
+        <${PhotoControl}
+          state=${state}
+          open=${menu === 'photo'}
+          onToggle=${() => toggleMenu('photo')}
+          onClose=${() => setMenu(null)}
+          run=${run}
+        />
       </div>
       <div class="transport">
         ${recInfo && html`<span class="rec-readout">${tr('top.rec', recInfo)}</span>`}
@@ -482,6 +541,11 @@ function App() {
         <button class=${`btn-stop ${recording ? 'live' : ''}`} disabled=${!recording || !connected} onClick=${() => stop()} aria-keyshortcuts="S">
           <span class="square"></span>${tr('top.stop')}<kbd>S</kbd>
         </button>
+        ${capturing.length
+          ? html`<${PhotoReadout} entries=${capturing} t=${t} onCancel=${cancelPhoto} />`
+          : html`<button class="btn-photo" disabled=${!canPhoto || !connected} onClick=${() => takePhoto()} aria-keyshortcuts="P">
+              <span class="lens" aria-hidden="true"></span>${tr('top.photo')}<kbd>P</kbd>
+            </button>`}
       </div>
       <div class="tools">
         <button class="btn-ghost" onClick=${() => setModal({ kind: 'pair' })}>${tr('top.pair')}</button>
@@ -522,6 +586,9 @@ function App() {
               compact=${compact}
               onStart=${() => start([d.id])}
               onStop=${() => stop([d.id])}
+              onPhoto=${() => takePhoto([d.id])}
+              onTrashPhotos=${(groupId) =>
+                setModal({ kind: 'trashPhotos', ids: state.photos.filter((e) => e.groupId === groupId && !isCapturing(e)).map((e) => e.id) })}
               onRemove=${() => setModal({ kind: 'removeDevice', device: d })}
               onUpdate=${() => setModal({ kind: 'updateApp', devices: [d] })}
               notify=${notify}
@@ -598,6 +665,19 @@ function App() {
       take=${modal.take}
       onClose=${closeModal}
       onConfirm=${() => trash(modal.ids)}
+    />`}
+    ${modal?.kind === 'trashPhotos' &&
+    html`<${PhotoTrashModal}
+      state=${state}
+      ids=${modal.ids}
+      onClose=${closeModal}
+      onConfirm=${async () => {
+        const r = await post('/api/photos/trash', { photoIds: modal.ids });
+        notify(tr('toast.photosTrashed', { n: r.trashed, trash: state.trashName }), 'info', {
+          label: tr('toast.openTrash', { trash: state.trashName }),
+          onClick: () => run(() => post('/api/open-trash')),
+        });
+      }}
     />`}
     ${selection &&
     html`<${SelectionBar}
@@ -1056,8 +1136,13 @@ function Setup({ state, onModal }) {
   </section>`;
 }
 
-function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onUpdate, notify, run, selection, onToggleSelected, onTrashTake, onNeedFfmpeg }) {
+function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTrashPhotos, onRemove, onUpdate, notify, run, selection, onToggleSelected, onTrashTake, onNeedFfmpeg }) {
   const files = state.files.filter((f) => f.deviceId === device.id).sort((a, b) => b.createdAt - a.createdAt);
+  const photos = state.photos.filter((e) => e.deviceId === device.id);
+  const shooting = photos.find(isCapturing);
+  // 在監看區看的照片：{ id, index }；null 表示沒有在看照片
+  const [photoView, setPhotoView] = useState(null);
+  const viewing = photoView && photos.find((e) => e.id === photoView.id && e.shots.some((s) => s.index === photoView.index));
   const active = files.find(isActive);
   const recording = active?.state === 'recording' && active.startedAt;
   const elapsed = recording ? t - active.startedAt : 0;
@@ -1072,8 +1157,8 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
   const prevLatest = useRef(undefined); // 第一次載入時不切換，先看即時畫面
   const latestReady = files.find((f) => f.state === 'ready' && !f.trimmedFrom)?.id ?? null; // 裁剪出來的不算，不會自動切過去
   const selected = files.find((f) => f.id === selectedId && f.state === 'ready');
-  // 監看區的方向：播影片時照那支影片，看即時畫面時照手機現在怎麼拿（舊版 App 沒有回報，當成橫的）
-  const portrait = (selected ? selected.orientation : device.status.orientation) === 'portrait';
+  // 監看區的方向：看照片、播影片時照那張照片或那支影片，看即時畫面時照手機現在怎麼拿（舊版 App 沒有回報，當成橫的）
+  const portrait = (viewing ? viewing.orientation : selected ? selected.orientation : device.status.orientation) === 'portrait';
   const guideBox = guideStyle(state.settings.guide, portrait ? 9 / 16 : 16 / 9);
   useEffect(() => {
     const idle = videoRef.current?.paused ?? true;
@@ -1085,6 +1170,42 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
   useEffect(() => {
     if (active) setSelectedId(null);
   }, [active?.id]);
+  // 開始錄影、開始拍照時回到即時畫面，才看得到現在拍到什麼；選了影片就不看照片
+  useEffect(() => {
+    if (active || shooting) setPhotoView(null);
+  }, [active?.id, shooting?.id]);
+  useEffect(() => {
+    if (selectedId) setPhotoView(null);
+  }, [selectedId]);
+  const viewPhoto = (e, index = e.shots[0]?.index) => {
+    setSelectedId(null);
+    setPhotoView({ id: e.id, index });
+  };
+  // 影片和照片照時間排在同一個清單，新的在上面
+  const items = [...files.map((f) => ({ at: f.createdAt, f })), ...photos.map((e) => ({ at: e.createdAt, e }))].sort((a, b) => b.at - a.at);
+  const renderItem = (x) =>
+    x.f
+      ? html`<${Clip}
+          key=${x.f.id}
+          f=${x.f}
+          state=${state}
+          selected=${x.f.id === selected?.id}
+          onPlay=${() => setSelectedId(x.f.id)}
+          onTrash=${() => onTrashTake(x.f.takeId)}
+          selecting=${!!selection}
+          picked=${!!selection?.has(x.f.id)}
+          onPick=${() => onToggleSelected(x.f.id)}
+          run=${run}
+        />`
+      : html`<${PhotoItem}
+          key=${x.e.id}
+          e=${x.e}
+          state=${state}
+          t=${t}
+          selected=${x.e.id === viewing?.id}
+          onView=${() => viewPhoto(x.e)}
+          onTrash=${() => onTrashPhotos(x.e.groupId)}
+        />`;
   const [trimming, setTrimming] = useState(false);
   useEffect(() => setTrimming(false), [selected?.id]);
 
@@ -1127,21 +1248,13 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
       ${selected &&
       trimming &&
       html`<${TrimBar} state=${state} file=${selected} videoRef=${videoRef} onClose=${() => setTrimming(false)} onDone=${(id) => (id ? setSelectedId(id) : setTrimming(false))} notify=${notify} />`}
+      ${viewing &&
+      html`<div class=${`monitor ${portrait ? 'portrait' : ''}`}>
+          <img class="still" src=${`/photo/${viewing.id}/${photoView.index}`} alt=${shotName(viewing, photoView.index)} />
+        </div>
+        <${PhotoCaption} state=${state} e=${viewing} index=${photoView.index} onIndex=${(index) => setPhotoView({ id: viewing.id, index })} onClose=${() => setPhotoView(null)} run=${run} />`}
       <ul class="clips">
-        ${files.map(
-          (f) => html`<${Clip}
-            key=${f.id}
-            f=${f}
-            state=${state}
-            selected=${f.id === selected?.id}
-            onPlay=${() => setSelectedId(f.id)}
-            onTrash=${() => onTrashTake(f.takeId)}
-            selecting=${!!selection}
-            picked=${!!selection?.has(f.id)}
-            onPick=${() => onToggleSelected(f.id)}
-            run=${run}
-          />`,
-        )}
+        ${items.map(renderItem)}
       </ul>
     </section>`;
   }
@@ -1176,9 +1289,13 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
             ? html`<button class="btn-ghost btn-small" disabled=${!device.online} onClick=${onStop}>${tr('bay.stopOne')}</button>
                 ${!device.online &&
                 html`<button class="btn-ghost btn-small" title=${tr('bay.removeTitle')} onClick=${onRemove}>${tr('bay.remove')}</button>`}`
-            : html`<button class="btn-ghost btn-small" disabled=${!device.online || st.cameraReady === false} onClick=${onStart}>
+            : html`<button class="btn-ghost btn-small" disabled=${!device.online || st.cameraReady === false || !!shooting} onClick=${onStart}>
                   ${tr('bay.startOne')}
                 </button>
+                ${device.features.includes('photo') &&
+                html`<button class="btn-ghost btn-small" disabled=${!device.online || st.cameraReady === false || !!shooting} onClick=${onPhoto}>
+                  ${tr('bay.photoOne')}
+                </button>`}
                 <button class="btn-ghost btn-small" title=${tr('bay.removeTitle')} onClick=${onRemove}>${tr('bay.remove')}</button>`}
         </div>
       </div>
@@ -1192,7 +1309,9 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
       ${recording && device.features.includes('audio') && html`<${AudioMeter} device=${device} />`}
 
       <div class=${`monitor ${portrait ? 'portrait' : ''}`}>
-        ${selected
+        ${viewing
+          ? html`<img class="still" src=${`/photo/${viewing.id}/${photoView.index}`} alt=${shotName(viewing, photoView.index)} />`
+          : selected
           ? html`<video
               ref=${videoRef}
               key=${selected.id}
@@ -1205,8 +1324,11 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
           : html`<${LiveView} device=${device} />`}
         ${guideBox &&
         html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${guideBox}><span>${state.settings.guide}</span></div>`}
+        ${shooting && html`<${PhotoOverlay} e=${shooting} t=${t} />`}
       </div>
-      <div class="monitor-caption">
+      ${viewing
+        ? html`<${PhotoCaption} state=${state} e=${viewing} index=${photoView.index} onIndex=${(index) => setPhotoView({ id: viewing.id, index })} onClose=${() => setPhotoView(null)} run=${run} />`
+        : html`<div class="monitor-caption">
         ${selected
           ? html`<span>${selected.name}</span>
               ${!trimming &&
@@ -1220,7 +1342,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
           : html`<span>
               ${tr('bay.live')}${st.orientation ? tr('sep') + orientationLabel(st.orientation) : ''}${locked ? tr('bay.locked') : ''}
             </span>`}
-      </div>
+      </div>`}
       ${selected &&
       trimming &&
       html`<${TrimBar}
@@ -1235,26 +1357,210 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onRemove, onU
       <${CameraControlPanel} device=${device} run=${run} />
 
       <ul class="clips">
-        ${files.length
-          ? files.map(
-              (f) =>
-                html`<${Clip}
-                  key=${f.id}
-                  f=${f}
-                  state=${state}
-                  selected=${f.id === selected?.id}
-                  onPlay=${() => setSelectedId(f.id)}
-                  onTrash=${() => onTrashTake(f.takeId)}
-                  selecting=${!!selection}
-                  picked=${!!selection?.has(f.id)}
-                  onPick=${() => onToggleSelected(f.id)}
-                  run=${run}
-                />`,
-            )
-          : html`<li class="clips-empty">${state.project ? tr('bay.noClips') : tr('bay.noProject')}</li>`}
+        ${items.length ? items.map(renderItem) : html`<li class="clips-empty">${state.project ? tr('bay.noClips') : tr('bay.noProject')}</li>`}
       </ul>
     </section>
   `;
+}
+
+// 拍照時疊在監看區上：倒數的大數字、連拍到第幾張，每拍一張閃一下白光（和手機螢幕上一樣）
+function PhotoOverlay({ e, t }) {
+  const phase = photoPhase(e, t);
+  return html`<div class="photo-overlay" aria-hidden="true">
+    ${phase.kind === 'preparing' && html`<span class="photo-overlay-note">${tr('overlay.preparing')}</span>`}
+    ${phase.kind === 'countdown' && html`<span class="photo-overlay-count" key=${phase.sec}>${phase.sec}</span>`}
+    ${phase.kind === 'shooting' && html`<span class="photo-overlay-note">${tr('overlay.shooting', phase)}</span>`}
+    ${(phase.kind === 'shooting' || phase.kind === 'saving') && html`<span class="photo-overlay-flash" key=${phase.n}></span>`}
+  </div>`;
+}
+
+// 頂列：拍照中顯示倒數或連拍進度，旁邊是取消
+function PhotoReadout({ entries, t, onCancel }) {
+  // 同一次按下的每台手機時間都一樣；分開按的取最早拍的那一組
+  const e = entries.reduce((a, b) => (b.captureAt < a.captureAt ? b : a));
+  const phase = photoPhase(e, t);
+  const text =
+    phase.kind === 'countdown'
+      ? tr('photo.readoutCountdown', { n: phase.sec })
+      : phase.kind === 'shooting'
+        ? tr('photo.readoutShooting', phase)
+        : tr(phase.kind === 'preparing' ? 'photo.readoutPreparing' : 'photo.readoutSaving');
+  return html`<span class="rec-readout photo-readout">${text}</span>
+    <button class="btn-ghost btn-cancel-photo" onClick=${onCancel}>${tr('photo.cancel')}</button>`;
+}
+
+// 拍照設定：頂列的按鈕寫出單張或連拍、倒數幾秒，選單裡改了馬上跟著變。拍照中也可以改，下一次才套用
+function PhotoControl({ state, open, onToggle, onClose, run }) {
+  const s = state.settings;
+  const o = state.photoOptions;
+  const set = (patch) => run(() => post('/api/settings', patch));
+  const menuRef = useInView(open);
+  const burst = s.photoMode === 'burst';
+  const count = burstCount(state);
+  const secs = (n) => tr('unit.sec', { n });
+  return html`<div class="readout menu-anchor" onfocusout=${closeOnFocusOut(open, onClose)}>
+    <span class="label">${tr('photo.label')}</span>
+    <button class="picker photo-picker" aria-expanded=${open} onClick=${onToggle}>
+      <span class="picker-value">
+        ${burst ? tr('photo.burstValue', { n: count }) : tr('photo.singleValue')}<small>${s.photoCountdown ? tr('photo.countdownShort', { n: s.photoCountdown }) : tr('photo.noCountdown')}</small>
+      </span>
+      ${s.photoFlash && html`<span class="picker-tag">${tr('photo.tag.flash')}</span>`}
+      <span class="caret" aria-hidden="true"></span>
+    </button>
+    <span class="readout-note">${burst ? tr('photo.noteBurst', { interval: s.burstIntervalMs / 1000, sec: s.burstSeconds }) : tr('photo.noteSingle')}</span>
+    ${open &&
+    html`<div class="menu spec-menu" ref=${menuRef}>
+      <div class="spec-group">
+        <div class="menu-title">${tr('photo.mode')}</div>
+        <${Segmented}
+          name="photoMode"
+          label=${tr('photo.mode')}
+          value=${s.photoMode}
+          options=${o.modes.map((x) => ({ value: x, label: tr(`photo.mode.${x}`) }))}
+          onChange=${(x) => set({ photoMode: x })}
+        />
+      </div>
+      <div class="spec-group">
+        <div class="menu-title">${tr('photo.countdown')}</div>
+        <${Segmented}
+          name="photoCountdown"
+          label=${tr('photo.countdown')}
+          value=${s.photoCountdown}
+          options=${o.countdowns.map((n) => ({ value: n, label: n ? secs(n) : tr('photo.noCountdownShort') }))}
+          onChange=${(n) => set({ photoCountdown: n })}
+        />
+        <p class="menu-hint">${tr('photo.countdownHint')}</p>
+      </div>
+      ${burst &&
+      html`<div class="spec-group">
+        <div class="menu-title">${tr('photo.interval')}</div>
+        <${Segmented}
+          name="burstIntervalMs"
+          label=${tr('photo.interval')}
+          value=${s.burstIntervalMs}
+          options=${o.intervals.map((ms) => ({ value: ms, label: secs(ms / 1000) }))}
+          onChange=${(ms) => set({ burstIntervalMs: ms })}
+        />
+        <div class="menu-title">${tr('photo.duration')}</div>
+        <${Segmented}
+          name="burstSeconds"
+          label=${tr('photo.duration')}
+          value=${s.burstSeconds}
+          options=${o.seconds.map((n) => ({ value: n, label: secs(n) }))}
+          onChange=${(n) => set({ burstSeconds: n })}
+        />
+        <p class="menu-hint">${tr('photo.burstHint', { n: count, size: `${o.burstMax.height}p` })}</p>
+      </div>`}
+      <div class="spec-group">
+        <div class="menu-title">${tr('photo.reminder')}</div>
+        <${Switch} label=${tr('photo.flash')} note=${tr('photo.flashNote')} checked=${s.photoFlash} onChange=${(on) => set({ photoFlash: on })} />
+        ${photoNotes(state).map((n) => html`<p class="menu-hint warn">${n}</p>`)}
+      </div>
+    </div>`}
+  </div>`;
+}
+
+// 清單上的一組照片：單張或一次連拍。點了在監看區看，垃圾桶把這一次每台手機拍的一起移走
+function PhotoItem({ e, state, t, selected, onView, onTrash }) {
+  const sep = tr('sep');
+  const burst = e.mode === 'burst';
+  let detail;
+  if (e.state === 'capturing') {
+    const phase = photoPhase(e, t);
+    detail =
+      phase.kind === 'countdown'
+        ? tr('photoItem.countdown', { n: phase.sec })
+        : phase.kind === 'shooting'
+          ? tr('photoItem.shooting', phase)
+          : tr(phase.kind === 'preparing' ? 'photoItem.preparing' : 'photoItem.saving');
+  } else if (e.state === 'uploading') detail = tr('photoItem.uploading', { n: e.received, count: e.taken ?? e.count });
+  else if (e.state === 'ready') {
+    detail =
+      (burst ? tr('photoItem.burst', { n: e.received, interval: e.intervalMs / 1000 }) : tr('photoItem.single')) +
+      (e.width ? sep + `${e.width}×${e.height}` : '') +
+      sep +
+      fmtBytes(e.size) +
+      (burst && e.taken != null && e.taken < e.count ? tr('photoItem.stoppedEarly', { n: e.count }) : '');
+  } else detail = (e.error || tr('photoItem.failed')) + (e.received ? sep + tr('photoItem.received', { n: e.received }) : '');
+
+  // 同一次拍照的另一台，第一張差多少
+  const first = e.shots[0];
+  const peer = state.photos.find((x) => x.groupId === e.groupId && x.deviceId !== e.deviceId && x.shots[0]?.takenAt);
+  let sync = null;
+  if (peer && first?.takenAt && first.index === peer.shots[0].index) {
+    const diff = first.takenAt - peer.shots[0].takenAt;
+    const ms = Math.round(Math.abs(diff));
+    const name = state.devices.find((d) => d.id === peer.deviceId)?.name ?? tr('clip.otherPhone');
+    sync = ms === 0 ? tr('photoItem.syncSame', { name }) : tr(diff > 0 ? 'clip.syncLater' : 'clip.syncEarlier', { name, ms });
+  }
+  const viewable = e.received > 0;
+  return html`<li class=${`clip photo-item ${selected ? 'selected' : ''} ${viewable ? 'playable' : ''}`}>
+    <button class="clip-info clip-open" disabled=${!viewable} onClick=${onView} title=${viewable ? tr('photoItem.viewTitle') : undefined}>
+      <span class="clip-name" title=${burst ? joinPath(state, e.dir) : joinPath(state, e.dir, e.name)}>
+        ${first && html`<img class="photo-thumb" src=${`/photo/${e.id}/${first.index}`} alt="" loading="lazy" decoding="async" />`}${e.name}
+      </span>
+      <span class="clip-meta">
+        <span class=${`chip ${PHOTO_CHIP[e.state]}`}>${tr(`photoState.${e.state}`)}</span>
+        <span>${detail}</span>
+        ${sync && html`<span class="clip-sync">${sync}</span>`}
+      </span>
+    </button>
+    ${!isCapturing(e) &&
+    html`<button
+      class="clip-trash"
+      title=${tr('photoItem.trash', { trash: state.trashName })}
+      aria-label=${tr('photoItem.trashAria', { name: e.name, trash: state.trashName })}
+      onClick=${(ev) => {
+        ev.stopPropagation();
+        onTrash();
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.4h7a1.5 1.5 0 0 0 1.5-1.4L18 7M10 11v6M14 11v6" /></svg>
+    </button>`}
+    ${e.state === 'uploading' && html`<div class="clip-progress"><span style=${{ width: `${(e.received / Math.max(1, e.taken ?? e.count)) * 100}%` }}></span></div>`}
+  </li>`;
+}
+
+// 看照片時監看區下方：檔名、連拍的上一張／下一張和拉桿、在資料夾中顯示、回到即時畫面
+function PhotoCaption({ state, e, index, onIndex, onClose, run }) {
+  const pos = Math.max(0, e.shots.findIndex((s) => s.index === index));
+  const go = (p) => onIndex(e.shots[Math.min(e.shots.length - 1, Math.max(0, p))].index);
+  return html`<div class="monitor-caption photo-caption">
+      <span>${shotName(e, index)}</span>
+      ${e.mode === 'burst' &&
+      html`<span class="photo-step">
+        <button class="btn-link" disabled=${pos <= 0} onClick=${() => go(pos - 1)} aria-label=${tr('photo.prev')}>‹</button>
+        ${tr('photo.position', { n: pos + 1, count: e.shots.length })}
+        <button class="btn-link" disabled=${pos >= e.shots.length - 1} onClick=${() => go(pos + 1)} aria-label=${tr('photo.next')}>›</button>
+      </span>`}
+      <button class="btn-link" onClick=${() => run(() => post('/api/open-folder', { photoId: e.id }))}>${revealLabel(state)}</button>
+      <button class="btn-link" onClick=${onClose}>${tr('bay.backToLive')}</button>
+    </div>
+    ${e.mode === 'burst' &&
+    e.shots.length > 1 &&
+    html`<input
+      class="photo-scrub"
+      type="range"
+      min="0"
+      max=${e.shots.length - 1}
+      value=${pos}
+      aria-label=${tr('photo.scrub')}
+      onInput=${(ev) => go(Number(ev.target.value))}
+    />`}`;
+}
+
+function PhotoTrashModal({ state, ids, onClose, onConfirm }) {
+  const sets = state.photos.filter((e) => ids.includes(e.id));
+  const n = sets.reduce((sum, e) => sum + e.received, 0);
+  const trash = state.trashName;
+  return html`<${ConfirmModal} title=${tr('trash.title', { trash })} confirmLabel=${tr('trash.title', { trash })} danger onClose=${onClose} onConfirm=${onConfirm}>
+    <p>${tr('photoTrash.question', { sets: sets.length, n, trash, size: fmtBytes(sets.reduce((sum, e) => sum + e.size, 0)) })}</p>
+    <ul class="trash-list">
+      ${sets.map((e) => html`<li>${e.name}</li>`)}
+    </ul>
+    ${sets.some((e) => e.mode === 'burst') && html`<p class="hint">${tr('photoTrash.folder')}</p>`}
+    <p class="hint">${tr('photoTrash.recover', { trash })}</p>
+  <//>`;
 }
 
 // 即時畫面：<img> 由 onPreviewFrame 直接換圖。3 秒沒有新畫面就顯示原因。

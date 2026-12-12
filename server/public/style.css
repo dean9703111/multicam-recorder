@@ -1255,7 +1255,8 @@ kbd {
   color: var(--muted);
 }
 
-.spec-picker {
+.spec-picker,
+.photo-picker {
   max-width: none;
 }
 
@@ -2332,3 +2333,160 @@ kbd {
 }
 .sample-size { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .sample-size select { background: var(--panel); color: var(--text); border: 1px solid var(--line-hi); padding: 4px; }
+
+/* ---------- 拍照 ---------- */
+
+/* 頂列的拍照鈕：和開始、停止一樣大，青色和錄影的紅色分開 */
+.btn-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 16px 0 16px;
+  border: 1px solid #7fd0ff;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #2b7fb3, #1a587f);
+  color: #fff;
+  font-family: var(--label);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition:
+    transform 0.08s ease,
+    opacity 0.2s ease;
+}
+
+.btn-photo .lens {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.btn-photo:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.btn-photo:disabled {
+  opacity: 0.32;
+  box-shadow: none;
+}
+
+.photo-readout b {
+  color: var(--cyan);
+}
+
+.btn-cancel-photo {
+  height: 46px;
+}
+
+/* 監看區上的倒數：大數字每秒換一次，連拍時每一張閃一下白光 */
+.photo-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.photo-overlay-count {
+  font: 700 clamp(56px, 9vw, 150px) / 1 var(--label);
+  color: #fff;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.7);
+  animation: photo-tick 1s ease-out;
+}
+
+.bays.compact .photo-overlay-count {
+  font-size: 56px;
+}
+
+.photo-overlay-note {
+  padding: 4px 12px;
+  border-radius: 3px;
+  background: rgba(10, 11, 13, 0.72);
+  font: 600 18px var(--label);
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.photo-overlay-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: photo-flash 0.25s ease-out;
+}
+
+@keyframes photo-tick {
+  from {
+    transform: scale(1.25);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes photo-flash {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.monitor .still {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+/* 清單上的照片：檔名前面一張小縮圖 */
+.photo-thumb {
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  object-fit: cover;
+  border: 1px solid var(--line-hi);
+  border-radius: 2px;
+  background: #000;
+}
+
+.photo-caption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.photo-caption > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.photo-step .btn-link {
+  padding: 0 4px;
+  font-size: 16px;
+}
+
+.photo-scrub {
+  display: block;
+  width: calc(100% - 32px);
+  margin: -4px 16px 10px;
+  accent-color: var(--cyan);
+}

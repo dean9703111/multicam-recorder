@@ -1,5 +1,6 @@
 // 端對端測試：開一個伺服器和兩支模擬手機（一支橫拿、一支直拿），把整個流程跑一遍。CI 在 Windows、macOS、Linux 上都會跑。
-// 會用到 ffmpeg（模擬手機錄影用）。測試資料放在暫存資料夾，跑完就清掉；只有被移到垃圾桶的兩支小影片會留在系統的垃圾桶裡。
+// 會用到 ffmpeg（模擬手機錄影、拍照用）。測試資料放在暫存資料夾，跑完就清掉；只有被移到垃圾桶的兩支小影片、一張照片和一個
+// 十幾張的連拍資料夾會留在系統的垃圾桶裡。
 //
 // 用法：node tools/smoke-test.ts
 
@@ -112,7 +113,8 @@ function inTrash(name: string, size: number): boolean | undefined {
   if (process.platform === 'linux') return fs.existsSync(path.join(os.homedir(), '.local/share/Trash/files', name));
   if (process.platform === 'win32') {
     const bin = path.join(path.parse(tmp).root, '$Recycle.Bin');
-    const script = `Get-ChildItem -LiteralPath '${bin}' -Force -Recurse -File -Filter '$R*' -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq ${size} } | Select-Object -First 1 -ExpandProperty FullName`;
+    // 讀不到的資料夾（例如其他帳號的資源回收筒）會讓 PowerShell 以失敗結束，所以最後一律 exit 0，只看有沒有印出檔案
+    const script = `Get-ChildItem -LiteralPath '${bin}' -Force -Recurse -File -Filter '$R*' -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq ${size} } | Select-Object -First 1 -ExpandProperty FullName; exit 0`;
     return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim() !== '';
   }
   try {
@@ -409,6 +411,8 @@ async function main(): Promise<void> {
   assert((await state()).devices.find((d: any) => d.id === phone.id)?.name === '改名測試', '名稱應該改好了');
   step('手機改名');
 
+  await photos(devices, projectDir);
+
   // 壞掉的請求和訊息只影響它自己，伺服器不能停掉
   await new Promise<void>((resolve) => {
     const socket = net.connect(PORT, '127.0.0.1', () =>
@@ -438,6 +442,153 @@ async function main(): Promise<void> {
   step('結束專案、再打開');
 
   await resumeAfterRestart();
+}
+
+// 拍照：單張（倒數）、連拍（每 0.1 秒一張、連續 5 秒）、倒數中取消、連拍到一半取消、舊版 App 略過、
+// 拍照中不能錄影、錄影中不能拍照、上傳的驗證、刪除。兩支手機的照片都要和手機上的原檔一樣，而且在同一個時間拍。
+async function photos(devices: any[], projectDir: string): Promise<void> {
+  const ids = devices.map((d) => d.id);
+  const slugOfDevice = (id: string) => slugOf(PHONES[devices.findIndex((d) => d.id === id)].model);
+  const original = (e: any, name: string) => path.join(dataDir, 'fake-phones', slugOfDevice(e.deviceId), ...(e.mode === 'burst' ? [e.name] : []), name);
+  const group = async (groupId: string, n = devices.length, wanted = 'ready') =>
+    waitFor(
+      `這次拍的照片（${wanted}）`,
+      async () => {
+        const list = (await state()).photos.filter((e: any) => e.groupId === groupId);
+        return list.length === n && list.every((e: any) => e.state === wanted) ? list : undefined;
+      },
+      60_000,
+    );
+
+  let s = await state();
+  const p = s.settings;
+  // 前面的測試改過手機的名稱，用現在的名稱比對訊息
+  const nameOf = (id: string) => s.devices.find((d: any) => d.id === id)?.name;
+  assert(
+    p.photoMode === 'single' && p.photoCountdown === 5 && p.burstIntervalMs === 100 && p.burstSeconds === 5 && p.photoFlash === true,
+    `拍照設定的預設值不對：${JSON.stringify(p)}`,
+  );
+  assert(devices.every((d) => d.features.includes('photo') && d.camera.flash === true), '兩支手機應該回報可以拍照、有閃光燈');
+  for (const bad of [{ photoCountdown: 7 }, { burstIntervalMs: 50 }, { burstSeconds: 0 }, { photoMode: 'video' }, { photoFlash: 'yes' }, { photoCountdown: 3, burstSeconds: 99 }]) {
+    assert((await api('POST', '/api/settings', bad)).status === 400, `不合規的拍照設定應該被擋下：${JSON.stringify(bad)}`);
+  }
+  assert((await state()).settings.photoCountdown === 5, '有一項不對時，其他項也不能改到');
+  step('拍照設定的預設值（單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒），擋下不合規的設定');
+
+  // 舊版 App（沒有拍照功能）的手機要略過，其他手機照拍
+  const old = start('phone-old', ['tools/fake-phone.ts', '--model', 'Smoke Old', '--server', BASE, '--encoder', 'libx264', '--no-photo'], { RECORDER_DATA_DIR: dataDir });
+  const oldDevice = await waitFor('舊版 App 的手機上線', async () => (await state()).devices.find((d: any) => d.model === 'Smoke Old' && d.online && d.status.cameraReady));
+
+  await ok('POST', '/api/settings', { photoMode: 'single', photoCountdown: 3 });
+  const single = await ok('POST', '/api/photo/start', {});
+  assert(single.skipped.length === 1 && single.skipped[0].includes(oldDevice.name), `舊版 App 的手機應該被略過：${JSON.stringify(single.skipped)}`);
+  const again = await api('POST', '/api/photo/start', {});
+  assert(again.status === 409, `拍照中應該不能再拍：HTTP ${again.status}`);
+  const recording = await api('POST', '/api/record/start', { deviceIds: ids });
+  assert(recording.status === 409 && ids.every((id) => recording.data.error.includes(nameOf(id))), `拍照中應該不能開始錄影：${JSON.stringify(recording.data)}`);
+  const singles = await group(single.groupId);
+  const sizes: string[] = [];
+  for (const e of singles) {
+    const i = devices.findIndex((d) => d.id === e.deviceId);
+    assert(e.mode === 'single' && e.count === 1 && e.taken === 1 && e.received === 1, `${e.name} 應該拍了 1 張也收到 1 張：${JSON.stringify(e)}`);
+    assert(e.captureAt - e.startAt === 3000, `應該倒數 3 秒，結果是 ${e.captureAt - e.startAt} ms`);
+    assert(e.shots[0].takenAt === e.captureAt, '拍攝時間應該是預定的時間');
+    assert(/^\d{8}_\d{6}_.+\.jpg$/.test(e.name), `單張的檔名格式不對：${e.name}`);
+    const file = path.join(projectDir, e.name);
+    assert(sha256(file) === sha256(original(e, e.name)), `${e.name} 和手機上的原檔不一樣`);
+    const { width, height } = jpegSize(fs.readFileSync(file));
+    const portrait = PHONES[i].orientation === 'portrait';
+    assert(portrait ? width === 720 && height === 1280 : width === 1280 && height === 720, `${e.name} 的大小不對：${width}×${height}`);
+    assert(e.width === width && e.height === height && e.orientation === PHONES[i].orientation, `${e.name} 回報的大小或方向不對`);
+    sizes.push(`${width}×${height}`);
+  }
+  assert(singles[0].captureAt === singles[1].captureAt, '兩支手機應該在同一個時間拍');
+  const view = await fetch(`${BASE}/photo/${singles[0].id}/0`);
+  assert(view.status === 200 && view.headers.get('content-type') === 'image/jpeg', `控制台應該看得到照片：HTTP ${view.status}`);
+  assert((await fetch(`${BASE}/photo/${singles[0].id}/1`)).status === 404, '沒有的照片應該回 404');
+  step(`單張：倒數 3 秒後兩支手機同時拍照（${sizes.join('、')}），和手機原檔的 SHA-256 一致；舊版 App 的手機略過，拍照中不能再拍、也不能開始錄影`);
+
+  old.kill();
+  await waitFor('舊版 App 的手機離線', async () => !(await state()).devices.find((d: any) => d.id === oldDevice.id)?.online, 15_000);
+  await ok('POST', `/api/devices/${oldDevice.id}/remove`, {});
+
+  await ok('POST', '/api/settings', { photoMode: 'burst', photoCountdown: 0, burstIntervalMs: 100, burstSeconds: 5 });
+  const burst = await ok('POST', '/api/photo/start', { deviceIds: ids });
+  assert(!burst.skipped.length, `連拍不應該略過任何手機：${JSON.stringify(burst.skipped)}`);
+  const bursts = await group(burst.groupId);
+  for (const e of bursts) {
+    assert(e.mode === 'burst' && e.count === 50 && e.taken === 50 && e.received === 50 && e.intervalMs === 100, `${e.name} 應該拍了 50 張也收到 50 張：${JSON.stringify({ ...e, shots: e.shots.length })}`);
+    assert(/^\d{8}_\d{6}_.+_burst$/.test(e.name), `連拍資料夾的名稱不對：${e.name}`);
+    const dir = path.join(projectDir, e.name);
+    const names = fs.readdirSync(dir).sort();
+    assert(names.length === 50 && names[0] === `${e.name}_001.jpg` && names[49] === `${e.name}_050.jpg`, `${e.name} 裡的檔案不對：${names.slice(0, 3).join(', ')}…（${names.length} 個）`);
+    const hashes = names.map((n) => sha256(path.join(dir, n)));
+    names.forEach((n, k) => assert(hashes[k] === sha256(original(e, n)), `${n} 和手機上的原檔不一樣`));
+    assert(new Set(hashes).size === 50, '連拍的每一張應該都不一樣');
+    assert(e.shots.every((x: any, k: number) => x.index === k && x.takenAt === e.captureAt + k * 100), '連拍的時間應該每 0.1 秒一張');
+  }
+  assert(bursts[0].captureAt === bursts[1].captureAt, '兩支手機的連拍應該同時開始');
+  step('連拍：每 0.1 秒一張、連續 5 秒，兩支手機各 50 張，放在各自的資料夾（_001～_050），和手機原檔一致、時間對齊');
+
+  await ok('POST', '/api/settings', { photoMode: 'single', photoCountdown: 10 });
+  const cancelled = await ok('POST', '/api/photo/start', { deviceIds: ids });
+  await sleep(300);
+  assert((await ok('POST', '/api/photo/cancel', {})).cancelled === 2, '應該取消兩支手機');
+  await waitFor('倒數中取消的照片從清單拿掉', async () => !(await state()).photos.some((e: any) => e.groupId === cancelled.groupId), 10_000);
+  assert((await api('POST', '/api/photo/cancel', {})).status === 409, '沒有在拍的時候取消應該回 409');
+
+  // 連拍到一半取消：一開始（1.5 秒後）就連拍，再過大約 1 秒取消，已經拍到的照樣傳完
+  await ok('POST', '/api/settings', { photoMode: 'burst', photoCountdown: 0, burstSeconds: 3 });
+  const partial = await ok('POST', '/api/photo/start', { deviceIds: [ids[0]] });
+  await sleep(2500);
+  await ok('POST', '/api/photo/cancel', {});
+  const [half] = await group(partial.groupId, 1);
+  assert(half.taken > 0 && half.taken < 30 && half.received === half.taken, `連拍到一半取消，應該拍到一部分而且都傳到：拍了 ${half.taken}、收到 ${half.received}`);
+  assert(fs.readdirSync(path.join(projectDir, half.name)).length === half.taken, '連拍資料夾裡的張數應該和拍到的一樣');
+  step(`取消：倒數中取消就整組不拍；連拍到一半取消，已經拍到的 ${half.taken} 張照樣傳完`);
+
+  // 錄影中不能拍照
+  await ok('POST', '/api/record/start', { deviceIds: [ids[0]] });
+  await waitFor('開始錄影', async () => (await state()).files.some((f: any) => f.deviceId === ids[0] && f.state === 'recording'), 15_000);
+  const busy = await api('POST', '/api/photo/start', { deviceIds: [ids[0]] });
+  assert(busy.status === 409 && busy.data.error.includes(nameOf(ids[0])), `錄影中應該不能拍照：${JSON.stringify(busy.data)}`);
+  await ok('POST', '/api/record/stop', {});
+  await waitFor('錄影傳完', async () => (await state()).files.every((f: any) => f.state === 'ready' || f.state === 'failed'), 30_000);
+  step('錄影中的手機不能拍照');
+
+  // 上傳的驗證：照片要帶對的 token、SHA-256、編號，而且是 JPEG；同一張重傳照樣成功
+  const target = singles.find((e: any) => e.deviceId === ids[0]);
+  const creds = JSON.parse(fs.readFileSync(path.join(dataDir, 'fake-phones', slugOf(PHONES[0].model), `creds-${PORT}.json`), 'utf8'));
+  const jpeg = fs.readFileSync(path.join(projectDir, target.name));
+  const hashOf = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+  const put = (urlPath: string, body: Buffer, headers: Record<string, string> = {}) =>
+    fetch(BASE + urlPath, { method: 'PUT', headers: { 'X-Device-Token': creds.token, 'X-Sha256': hashOf(body), 'Content-Type': 'image/jpeg', ...headers }, body: new Uint8Array(body) }).then((r) => r.status);
+  const url = `/api/photo-upload/${target.id}/0`;
+  assert((await put(url, jpeg, { 'X-Sha256': '0'.repeat(64) })) === 400, 'SHA-256 對不上應該回 400');
+  assert((await put(`/api/photo-upload/${target.id}/1`, jpeg)) === 400, '超出張數的編號應該回 400');
+  assert((await put(url, jpeg, { 'X-Device-Token': 'wrong' })) === 401, 'token 不對應該回 401');
+  assert((await put(`/api/photo-upload/${crypto.randomUUID()}/0`, jpeg)) === 404, '不認得的照片應該回 404');
+  assert((await put(url, Buffer.from('not a jpeg'))) === 400, '不是 JPEG 應該回 400');
+  assert((await put(url, jpeg)) === 200, '同一張重傳應該照樣成功');
+  assert(sha256(path.join(projectDir, target.name)) === hashOf(jpeg), '重傳不應該改到檔案');
+  step('照片上傳擋下 SHA-256 不對、編號不對、token 不對、不是 JPEG 的，不認得的照片回 404，同一張重傳照樣成功');
+
+  // 刪除：單張移那張照片、連拍移整個資料夾；在檔案總管裡直接刪掉的也會從清單拿掉
+  const r = await ok('POST', '/api/photos/trash', { photoIds: [target.id, half.id] });
+  assert(r.trashed === 2, `應該移走 2 組照片，結果是 ${r.trashed}`);
+  assert(!fs.existsSync(path.join(projectDir, target.name)) && !fs.existsSync(path.join(projectDir, half.name)), '照片和連拍資料夾應該不在專案資料夾了');
+  const [keep, gone] = bursts;
+  fs.unlinkSync(path.join(projectDir, keep.name, `${keep.name}_050.jpg`));
+  fs.rmSync(path.join(projectDir, gone.name), { recursive: true });
+  await waitFor(
+    '刪掉的照片從清單拿掉',
+    async () => {
+      const list = (await state()).photos;
+      return list.find((e: any) => e.id === keep.id)?.received === 49 && !list.some((e: any) => e.id === gone.id) && !list.some((e: any) => e.id === target.id || e.id === half.id);
+    },
+    15_000,
+  );
+  step('照片移到垃圾桶（單張、整個連拍資料夾），直接刪掉的照片和資料夾也會從清單拿掉');
 }
 
 // 手機錄到一半斷線，久到電腦把它當成失聯；這段時間電腦端重開了一次。手機連回來後，影片要照樣傳完。

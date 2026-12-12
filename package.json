@@ -14,6 +14,7 @@
     "check": "node tools/check.ts",
     "test:app-update": "node --test tools/app-download.test.mjs",
     "test:camera": "node --test tools/color-match.test.mjs",
+    "test:photo": "node --test tools/photo.test.mjs",
     "smoke-test": "node tools/smoke-test.ts",
     "android:build": "cd android && JAVA_HOME=${JAVA_HOME:-$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home} ./gradlew :app:assembleDebug",
     "android:install": "sh tools/install-android.sh"

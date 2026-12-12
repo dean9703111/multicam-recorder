@@ -7,8 +7,8 @@
     <string name="scan">Scan QR code</string>
     <string name="dim">Dim screen</string>
     <string name="undim">Restore brightness</string>
-    <string name="clean">Clear uploaded videos</string>
-    <string name="clean_count">Clear uploaded videos (%d)</string>
+    <string name="clean">Clear uploaded files</string>
+    <string name="clean_count">Clear uploaded files (%d)</string>
     <string name="need_permission">Camera and microphone access are needed to record</string>
 
     <string name="status_need_permission">Camera and microphone access are needed to record. Tap here to open settings</string>
@@ -30,6 +30,23 @@
     <string name="timer_rec">● REC %1$s / %2$s</string>
     <string name="timer_rec_warn">● REC %1$s · %2$s left</string>
     <string name="resolution_fallback">This phone can\'t record %1$d×%2$d, so it records %3$d×%4$d instead</string>
+    <string name="timer_photo">● Photo</string>
+
+    <!-- 拍照：倒數畫面，失敗時手機上顯示、同時用代碼回報給電腦 -->
+    <string name="photo_get_ready">Get ready</string>
+    <string name="photo_single">Photo</string>
+    <plurals name="photo_burst">
+        <item quantity="one">Burst · %1$d photo</item>
+        <item quantity="other">Burst · %1$d photos</item>
+    </plurals>
+    <string name="photo_burst_progress">Burst %1$d / %2$d</string>
+    <string name="photo_saving">Saving…</string>
+    <string name="photo_cancelling">Canceling…</string>
+    <string name="photo_cancelled">Photo canceled</string>
+    <string name="photo_fail_busy">This phone is already recording or taking photos</string>
+    <string name="photo_fail_storage">Not enough space on this phone for these photos. Clear uploaded files first</string>
+    <string name="photo_fail_capture">Couldn\'t take the photo: %1$s</string>
+    <string name="back_while_photo">Taking photos. Cancel from the computer first</string>
 
     <!-- 錄影失敗：手機上顯示，同時用代碼回報給電腦 -->
     <string name="fail_busy">This phone is already recording</string>
@@ -58,16 +75,16 @@
     <string name="no_camera">This device has no usable back camera, so it can\'t be used with MultiCam Recorder.</string>
     <string name="back_while_recording">Recording. Stop it from the computer first</string>
 
-    <string name="clean_nothing">No uploaded videos to clear</string>
+    <string name="clean_nothing">No uploaded files to clear</string>
     <plurals name="clean_confirm">
-        <item quantity="one">Delete %1$d video that has been uploaded to the computer and verified (%2$s)?\nThe copy on the computer is not affected.</item>
-        <item quantity="other">Delete %1$d videos that have been uploaded to the computer and verified (%2$s in total)?\nThe copies on the computer are not affected.</item>
+        <item quantity="one">Delete %1$d video or photo that has been uploaded to the computer and verified (%2$s)?\nThe copy on the computer is not affected.</item>
+        <item quantity="other">Delete %1$d videos and photos that have been uploaded to the computer and verified (%2$s in total)?\nThe copies on the computer are not affected.</item>
     </plurals>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="cleared">Cleared</string>
 
-    <string name="upload_done">All videos are on the computer</string>
+    <string name="upload_done">All videos and photos are on the computer</string>
     <string name="upload_streaming">Uploading while recording</string>
     <plurals name="upload_finishing">
         <item quantity="one">%1$d video finishing (%2$s left)</item>
@@ -77,19 +94,35 @@
         <item quantity="one">%1$d video didn\'t reach the computer (tap here)</item>
         <item quantity="other">%1$d videos didn\'t reach the computer (tap here)</item>
     </plurals>
+    <plurals name="upload_photos">
+        <item quantity="one">%1$d photo to upload</item>
+        <item quantity="other">%1$d photos to upload</item>
+    </plurals>
+    <plurals name="upload_photo_orphans">
+        <item quantity="one">%1$d photo didn\'t reach the computer (tap here)</item>
+        <item quantity="other">%1$d photos didn\'t reach the computer (tap here)</item>
+    </plurals>
     <string name="upload_separator">", "</string>
 
     <!-- 電腦不認得了的影片（例如在電腦上被刪掉）：存到手機的影片資料夾 -->
-    <string name="orphans_title">Videos not on the computer</string>
+    <string name="orphans_title">Files not on the computer</string>
     <plurals name="orphans_message">
         <item quantity="one">The computer no longer recognizes %1$d video (%2$s). It may have been deleted on the computer, or you switched computers. Save it to the phone\'s Movies folder so it stays even if you uninstall the app.</item>
         <item quantity="other">The computer no longer recognizes %1$d videos (%2$s). They may have been deleted on the computer, or you switched computers. Save them to the phone\'s Movies folder so they stay even if you uninstall the app.</item>
     </plurals>
-    <string name="orphans_save">Save to Movies</string>
+    <plurals name="photo_orphans_message">
+        <item quantity="one">The computer no longer recognizes %1$d photo (%2$s). It may have been deleted on the computer, or you switched computers. Save it to the phone\'s Pictures folder so it stays even if you uninstall the app.</item>
+        <item quantity="other">The computer no longer recognizes %1$d photos (%2$s). They may have been deleted on the computer, or you switched computers. Save them to the phone\'s Pictures folder so they stay even if you uninstall the app.</item>
+    </plurals>
+    <string name="orphans_save">Save to phone</string>
     <string name="orphans_later">Later</string>
     <string name="orphans_saving">Saving…</string>
     <string name="orphans_saved">Saved to Movies/MultiCamRecorder</string>
-    <string name="orphans_failed">%1$d videos couldn\'t be saved. Try again later</string>
+    <string name="orphans_saved_photos">Saved to Pictures/MultiCamRecorder</string>
+    <plurals name="orphans_failed">
+        <item quantity="one">%1$d file couldn\'t be saved. Try again later</item>
+        <item quantity="other">%1$d files couldn\'t be saved. Try again later</item>
+    </plurals>
     <string name="controls_title">Exposure / WB</string>
     <string name="controls_hint">Exposure compensation changes brightness. Switch to manual white balance to adjust red, green and blue gains. These controls take priority over face metering.</string>
     <string name="controls_manual">Manual white balance</string>

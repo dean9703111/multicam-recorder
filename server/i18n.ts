@@ -183,6 +183,29 @@ const ZH: Record<string, Message> = {
   'fileError.phone.appClosed': 'App 在錄影中被關掉，這支影片沒有正常收尾、無法播放。錄影時請把 App 留在前景，手機接上充電器',
   'fileError.phone.recorderError': '手機錄影發生錯誤：{detail}。手機太熱或空間不夠時常會這樣，讓手機休息一下、清出空間再試',
 
+  // 拍照
+  'rec.photoBusy': '{name} 正在拍照，拍完才能開始錄影',
+  'photo.oldApp': '{name} 的 App 版本太舊，不能拍照，請先更新 App',
+  'photo.recording': '{name} 正在錄影，停止後才能拍照',
+  'photo.busy': '{name} 正在拍照',
+  'photo.nothingToCancel': '沒有正在倒數或連拍的手機',
+  'photo.notFound': '找不到這組照片，清單可能已經更新了',
+  'photo.badIndex': '照片的編號不對',
+  'photo.hashMismatch': '照片傳到一半壞掉了（SHA-256 對不上），請重傳',
+  'photo.notJpeg': '傳來的不是 JPEG 照片',
+  'photos.busy': '{name} 還在倒數或拍攝，拍完才能刪除',
+  'photos.trashFailed': '有 {count} 組照片沒有移到{trash}{reason}',
+  'settings.badPhoto': '拍照設定不對：{field} 只能是 {options}',
+  // 照片失敗的原因：伺服器自己判斷的，和手機回報的（手機用代碼回報，detail 是系統給的技術訊息）
+  'photoError.busy': '手機正在錄影或拍照，這次沒有拍',
+  'photoError.cameraNotReady': '相機還沒準備好：請把手機上的 App 打開放在前景',
+  'photoError.captureFailed': '拍照失敗：{detail}。可以再按一次拍照；一直失敗的話，請重新打開手機上的 App',
+  'photoError.cancelled': '取消了，已經拍到的照片照樣保留',
+  'photoError.storageFull': '手機空間不夠，存不下照片。可以先在手機上按「清除已傳完的影片」',
+  'photoError.noResponse': '手機沒有回報拍照結果。如果其實有拍到，手機連回來後會自動補傳',
+  'photoError.removed': '這支手機已經從電腦上移除，還沒傳完的照片留在手機上',
+  'photoError.noneTaken': '手機一張也沒拍到。可以再按一次拍照；一直這樣的話，請重新打開手機上的 App',
+
   'log.dashboard': '控制台：{url}',
   'log.phones': '手機連線位址：{url}',
   'log.noIp': '找不到區域網路 IP，手機會連不到',
@@ -334,6 +357,27 @@ const EN: Record<string, Message> = {
     "The app was closed while recording, so this video wasn't finalized and can't be played. Keep the app in the foreground and the phone on a charger while recording.",
   'fileError.phone.recorderError': 'Recording error on the phone: {detail}. This often happens when the phone is too hot or out of space. Let it cool down or free up space, then try again.',
 
+  'rec.photoBusy': "{name} is taking photos. Start recording after it's done",
+  'photo.oldApp': "{name}'s app is too old to take photos. Update the app first",
+  'photo.recording': '{name} is recording. Stop first to take photos',
+  'photo.busy': '{name} is already taking photos',
+  'photo.nothingToCancel': 'No phone is counting down or shooting.',
+  'photo.notFound': 'Photo set not found. The list may have changed.',
+  'photo.badIndex': 'Invalid photo number.',
+  'photo.hashMismatch': 'The photo was corrupted in transfer (SHA-256 mismatch). Send it again.',
+  'photo.notJpeg': "The upload isn't a JPEG photo.",
+  'photos.busy': "{name} is still counting down or shooting. Delete it after it's done.",
+  'photos.trashFailed': (p) => `${p.count} photo ${p.count === 1 ? "set couldn't" : "sets couldn't"} be moved to the ${p.trash}${p.reason ?? ''}`,
+  'settings.badPhoto': 'Invalid photo setting: {field} must be {options}.',
+  'photoError.busy': 'The phone was recording or taking photos, so this shot was skipped.',
+  'photoError.cameraNotReady': "The camera isn't ready. Open the app on the phone and keep it in the foreground.",
+  'photoError.captureFailed': "Couldn't take the photo: {detail}. Try again; if it keeps failing, reopen the app on the phone.",
+  'photoError.cancelled': 'Canceled. Photos already taken are kept.',
+  'photoError.storageFull': 'The phone is out of space for photos. Tap “Clear uploaded videos” on the phone first.',
+  'photoError.noResponse': "The phone didn't report the result. If it took the photos, they'll upload when it reconnects.",
+  'photoError.removed': 'This phone was removed from the computer. Photos not yet uploaded stay on the phone.',
+  'photoError.noneTaken': "The phone didn't capture any photos. Try again; if it keeps happening, reopen the app on the phone.",
+
   'log.dashboard': 'Dashboard: {url}',
   'log.phones': 'Phones connect to: {url}',
   'log.noIp': "No local network IP found; phones won't be able to connect.",
@@ -349,6 +393,8 @@ const MESSAGES: Record<Lang, Record<string, Message>> = { 'zh-TW': ZH, en: EN };
 
 // 手機用代碼回報的失敗原因（舊版 App 直接送中文訊息，沒有代碼）
 export const PHONE_ERRORS = ['busy', 'cameraNotReady', 'unsupportedResolution', 'startFailed', 'cancelled', 'notFinalized', 'appClosed', 'recorderError'];
+// 手機用代碼回報的拍照失敗原因（protocol.ts 的 PhotoFailureCode）
+export const PHOTO_ERRORS = ['busy', 'cameraNotReady', 'captureFailed', 'cancelled', 'storageFull'];
 
 export function m(key: string, params: Params = {}, lang: Lang = currentLang()): string {
   const entry = MESSAGES[lang][key] ?? ZH[key];

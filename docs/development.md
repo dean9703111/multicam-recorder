@@ -23,6 +23,17 @@
 - `server/public/color-match.js` 將取樣的 sRGB 轉成線性亮度、排除過暗及截白像素，以亮度比估算 EV、以 R/G 與 B/G 的比例差調整增益。校正最多 4 次，每次等手機回報及新畫面後再測量；到達能力上限時顯示剩餘差異。這是預覽取樣的近似校正，沒有色卡矩陣估算，也無法消除各機型色調曲線的差異。沒有足夠有效像素、斷線、過期畫面或逾時就停止；已修改的設定可用還原按鈕恢復。
 - `npm run test:camera` 驗證取樣、EV 計算、色彩修正方向與硬體限制。`npm run smoke-test` 另外驗證指令往返、量化回報、能力降級與錄影鎖定。`fake-phone --no-manual-wb` 可模擬不支援手動白平衡的手機；模擬畫面的色彩變化只用於流程測試，校正品質仍需實機灰卡驗證。
 
+## 拍照
+
+- 時間、張數、檔名和狀態的規則都在 [`server/photo.ts`](../server/photo.ts)（純函式，`npm run test:photo` 驗證），通訊格式在 [`server/protocol.ts`](../server/protocol.ts) 的「拍照」。
+- 按下拍照時電腦算出 `startAt`（現在加 1.5 秒，讓每台手機都來得及準備），每台手機從 `startAt` 開始倒數，`startAt + countdownSec` 拍第一張，之後每 `intervalMs` 一張。和錄影一樣用對時換算成各台手機的時間，所以每台在同一刻拍。
+- 單張存成專案資料夾裡的 `時間_手機.jpg`；連拍是一個 `時間_手機_burst` 資料夾，裡面是 `…_burst_001.jpg` 起的連號。照片整張一次上傳（`PUT /api/photo-upload/:photoId/:index`），電腦先比對 SHA-256、確認是 JPEG，寫成 `.part` 再改名。
+- App（[`CameraRecorder.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/CameraRecorder.kt)）拍照時把 session 換成「預覽＋JPEG」，拍完換回錄影用的 session，所以平常錄影的設定完全不受影響。單張用 `TEMPLATE_STILL_CAPTURE`，連拍用 `TEMPLATE_RECORD` 和最大 1080p，才跟得上每秒 10 張；前面還有 3 張沒拍好就跳過這一張，存好的照片一定從 0 連續編號。
+- 手電筒用 `FLASH_MODE_TORCH` 加在預覽的 request 上，倒數時每秒亮 150 毫秒，最後一下在拍之前至少 0.8 秒結束，自動曝光才有時間調回來。
+- 每台手機從送出 capture 到開始曝光的延遲不一樣：倒數時先送幾個只到預覽的 capture 量出延遲，拍的時候提早這麼多送出；實際拍到的時間用感光元件的時間戳記（`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`）換算，放在 `X-Taken-At` 回報，控制台會顯示每台差多少。
+- 拍照中不能開始錄影、錄影中不能拍照（電腦和 App 都會擋）。取消時還沒拍的就不拍，已經拍到的照常傳完。電腦不認得的照片（例如在電腦上刪掉）留在手機上，可以存到手機的「相片／MultiCamRecorder」。
+- 模擬手機也會拍照（用 ffmpeg 產生測試圖），`--no-photo` 模擬還不會拍照的舊版 App，`--no-flash` 模擬沒有閃光燈的手機。
+
 ## 尚未發布版本的 App 更新
 
 電腦會檢查 `android/app/build/outputs/apk/release/output-metadata.json`，只有套件 ID、release 類型及版本號都符合目前預期的 `app-release.apk` 才會加入下載。此時「更新手機 App」的 QR Code 與配對頁會改用電腦的區網下載網址，並顯示版本號，避免更新到 GitHub 仍在提供的舊版本。沒有符合版本的本機 release APK 時，仍使用 GitHub Releases。debug APK 不會用於這個更新流程。
@@ -78,6 +89,8 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 | --- | --- |
 | `--silent` | 錄影中沒有聲音（超過 10 秒控制台會提醒） |
 | `--hot` | 手機太熱（發熱等級 3） |
+| `--no-photo` | 還不會拍照的舊版 App（按拍照時會跳過這台並說明） |
+| `--no-flash` | 沒有閃光燈的手機（倒數時只有螢幕提醒） |
 | `--free-gb 2` | 手機只剩 2 GB，開始前會先問要不要照樣錄 |
 | `--max-resolution 1080p` | 錄不到 4K 的手機，選 4K 或 2K 時改錄 1080p，卡片上會寫出來 |
 | `--offline-after 1000 --offline-for 15000` | 開始錄影 1 秒後斷線 15 秒，WebSocket 和上傳都連不上，手機照樣錄 |
@@ -102,12 +115,14 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 
 - `npm run typecheck`：型別檢查。
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
+- `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化。
 - `npm run smoke-test`：自己開伺服器和兩支模擬手機（一支橫拿、一支直拿），大約 40 秒，把這些都跑一遍：
   - 錄影資料夾（還沒儲存就查得到剩多少空間）、配對、即時畫面、變焦、人像設定、錄不到所選解析度的手機事先回報、兩支同時錄影（從手機真的開始錄才計時）、傳檔驗證、裁剪（含拍攝時間和時間碼）、播放的 Range 請求、專案、標記、移到垃圾桶、刪檔同步、改名、移除手機、中英文訊息。
   - 擋下跨站請求、DNS rebinding、區網其他裝置的請求；壞掉的請求和訊息不會讓伺服器停掉。
   - 手機空間不夠時開始前會先問；手機錄到一半斷線、電腦端又重開一次，手機連回來後影片照樣傳完，也記得是到上限自動停止。
+  - 拍照：設定檢查、舊版 App 會被跳過、單張倒數（兩台同一刻拍、照片和手機上的一模一樣、直拿的寬高對調）、每 0.1 秒連拍 5 秒共 50 張（連號、拍攝時間間隔 100 毫秒）、倒數中取消、連拍到一半取消只留拍到的、拍照和錄影互相擋、上傳的驗證（雜湊不對、不是 JPEG、編號超出、認證錯誤、重傳）、刪照片和整個連拍資料夾。
 
-  測試資料放在暫存資料夾，跑完就清掉；只有兩支幾秒鐘的測試影片會留在系統的垃圾桶裡。
+  測試資料放在暫存資料夾，跑完就清掉；只有兩支幾秒鐘的測試影片和幾張測試照片會留在系統的垃圾桶裡。
 
 GitHub Actions 每次推送都會在 Windows、macOS、Linux 上各跑一次（[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)），Windows 上也會確認中文的資料夾路徑、NTFS 偵測和資源回收筒；另外編一次手機 App。
 

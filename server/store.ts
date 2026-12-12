@@ -5,9 +5,10 @@ import path from 'node:path';
 import { initLog, logEvent } from './events.ts';
 import { m, type LangSetting } from './i18n.ts';
 import { diskFormat, formatLabel, isFat32, userDataDir } from './platform.ts';
-import type { Guide, Orientation, RecordingSpec, Resolution, StopReason } from './protocol.ts';
+import { DEFAULT_PHOTO_SETTINGS, type PhotoSettings, type PhotoState } from './photo.ts';
+import type { Guide, Orientation, PhotoMode, RecordingSpec, Resolution, StopReason } from './protocol.ts';
 
-export interface Settings {
+export interface Settings extends PhotoSettings {
   storageDir: string; // 新專案會建在這個資料夾底下
   resolution: Resolution;
   guide: Guide;
@@ -77,12 +78,44 @@ export interface FileEntry {
   micDroppedAt?: number; // 錄影中外接麥克風斷開、改用手機內建麥克風的時間（電腦時間）
 }
 
+// 一組照片：一次按「拍照」時，每台手機各一組。單張是一個 JPEG，連拍是一個資料夾裡的好幾張
+export interface PhotoEntry {
+  id: string;
+  groupId: string; // 同一次按「拍照」的每台手機共用
+  projectId: string;
+  deviceId: string;
+  mode: PhotoMode;
+  name: string; // 單張是檔名，連拍是資料夾名稱
+  dir: string; // 照片所在的資料夾：單張是專案資料夾，連拍是專案資料夾底下的那個資料夾
+  createdAt: number;
+  startAt: number; // 開始倒數的時間（電腦時間）
+  captureAt: number; // 第一張的預定時間
+  count: number; // 預定張數
+  intervalMs: number;
+  taken?: number; // 手機回報實際拍到幾張；還沒回報是 undefined
+  photos: PhotoFile[]; // 已經傳到電腦的，依 index 排
+  state: PhotoState;
+  width?: number; // 照片的寬高（直拿時是直的）
+  height?: number;
+  orientation?: Orientation;
+  errorCode?: string; // i18n.ts 的 photoError.*
+  errorParams?: Record<string, string>;
+}
+
+export interface PhotoFile {
+  index: number; // 第幾張，從 0 開始
+  name: string;
+  size: number;
+  takenAt?: number; // 手機回報的實際拍攝時間（電腦時間）
+}
+
 interface Db {
   settings: Settings;
   devices: Device[];
   removedDevices: RemovedDevice[];
   projects: Project[];
   files: FileEntry[];
+  photos: PhotoEntry[];
 }
 
 // macOS 的「影片」資料夾叫 Movies，Windows 和 Linux 叫 Videos
@@ -123,11 +156,13 @@ function load(): Db {
       sounds: true,
       language: 'auto',
       projectId: null,
+      ...DEFAULT_PHOTO_SETTINGS,
     },
     devices: [],
     removedDevices: [],
     projects: [],
     files: [],
+    photos: [],
   };
   fs.mkdirSync(DATA_DIR, { recursive: true });
   initLog(DATA_DIR);

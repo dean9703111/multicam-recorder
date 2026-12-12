@@ -7,8 +7,8 @@
     <string name="scan">掃描 QR Code</string>
     <string name="dim">調暗螢幕</string>
     <string name="undim">恢復亮度</string>
-    <string name="clean">清除已傳完的影片</string>
-    <string name="clean_count">清除已傳完的影片（%d）</string>
+    <string name="clean">清除已傳完的檔案</string>
+    <string name="clean_count">清除已傳完的檔案（%d）</string>
     <string name="need_permission">需要相機和麥克風權限才能錄影</string>
 
     <string name="status_need_permission">需要相機和麥克風權限才能錄影，點這裡打開設定</string>
@@ -30,6 +30,21 @@
     <string name="timer_rec">● REC %1$s / %2$s</string>
     <string name="timer_rec_warn">● REC %1$s　剩 %2$s</string>
     <string name="resolution_fallback">這支手機不支援 %1$d×%2$d，改用 %3$d×%4$d</string>
+    <string name="timer_photo">● 拍照</string>
+
+    <string name="photo_get_ready">準備拍照</string>
+    <string name="photo_single">單張</string>
+    <plurals name="photo_burst">
+        <item quantity="other">連拍 %1$d 張</item>
+    </plurals>
+    <string name="photo_burst_progress">連拍 %1$d / %2$d</string>
+    <string name="photo_saving">儲存中…</string>
+    <string name="photo_cancelling">取消中…</string>
+    <string name="photo_cancelled">已取消拍照</string>
+    <string name="photo_fail_busy">這支手機正在錄影或拍照</string>
+    <string name="photo_fail_storage">手機空間不夠存這些照片，請先清除已傳完的檔案</string>
+    <string name="photo_fail_capture">拍照失敗：%1$s</string>
+    <string name="back_while_photo">拍照中：要取消請在電腦上按「取消拍照」</string>
 
     <string name="fail_busy">這支手機已經在錄影</string>
     <string name="fail_camera_not_ready">相機還沒準備好</string>
@@ -57,15 +72,15 @@
     <string name="no_camera">這台裝置沒有可以用的後鏡頭，沒辦法用多機錄影。</string>
     <string name="back_while_recording">錄影中：請先從電腦停止錄影</string>
 
-    <string name="clean_nothing">沒有已傳完的影片可以清除</string>
+    <string name="clean_nothing">沒有已傳完的檔案可以清除</string>
     <plurals name="clean_confirm">
-        <item quantity="other">刪除 %1$d 支已傳到電腦並驗證過的影片，共 %2$s？\n電腦上的檔案不受影響。</item>
+        <item quantity="other">刪除 %1$d 個已傳到電腦並驗證過的影片和照片，共 %2$s？\n電腦上的檔案不受影響。</item>
     </plurals>
     <string name="delete">刪除</string>
     <string name="cancel">取消</string>
     <string name="cleared">已清除</string>
 
-    <string name="upload_done">影片都已傳到電腦</string>
+    <string name="upload_done">影片和照片都已傳到電腦</string>
     <string name="upload_streaming">邊錄邊傳中</string>
     <plurals name="upload_finishing">
         <item quantity="other">還有 %1$d 支在收尾（剩 %2$s）</item>
@@ -73,17 +88,29 @@
     <plurals name="upload_orphans">
         <item quantity="other">有 %1$d 支影片沒傳到電腦（點這裡處理）</item>
     </plurals>
+    <plurals name="upload_photos">
+        <item quantity="other">還有 %1$d 張照片待傳</item>
+    </plurals>
+    <plurals name="upload_photo_orphans">
+        <item quantity="other">有 %1$d 張照片沒傳到電腦（點這裡處理）</item>
+    </plurals>
     <string name="upload_separator">，</string>
 
-    <string name="orphans_title">有影片沒傳到電腦</string>
+    <string name="orphans_title">有檔案沒傳到電腦</string>
     <plurals name="orphans_message">
         <item quantity="other">電腦不認得這 %1$d 支影片了（共 %2$s），可能在電腦上被刪掉，或換了一台電腦。把它們存到手機的「影片」資料夾，之後解除安裝 App 也不會被刪。</item>
     </plurals>
-    <string name="orphans_save">存到影片資料夾</string>
+    <plurals name="photo_orphans_message">
+        <item quantity="other">電腦不認得這 %1$d 張照片了（共 %2$s），可能在電腦上被刪掉，或換了一台電腦。把它們存到手機的「相片」資料夾，之後解除安裝 App 也不會被刪。</item>
+    </plurals>
+    <string name="orphans_save">存到手機</string>
     <string name="orphans_later">稍後</string>
     <string name="orphans_saving">儲存中…</string>
     <string name="orphans_saved">已存到「影片／MultiCamRecorder」</string>
-    <string name="orphans_failed">有 %1$d 支沒存成功，請稍後再試</string>
+    <string name="orphans_saved_photos">已存到「相片／MultiCamRecorder」</string>
+    <plurals name="orphans_failed">
+        <item quantity="other">有 %1$d 個檔案沒存成功，請稍後再試</item>
+    </plurals>
     <string name="controls_title">曝光／白平衡</string>
     <string name="controls_hint">曝光補償調整亮度。開啟手動白平衡後，可調整紅、綠、藍增益；這些設定優先於臉部測光。</string>
     <string name="controls_manual">手動白平衡</string>

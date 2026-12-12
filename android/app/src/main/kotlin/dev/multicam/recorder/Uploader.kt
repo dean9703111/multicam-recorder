@@ -18,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 // 照 server/protocol.ts 的流程把影片傳到電腦：錄影中就邊錄邊傳，停止後 finish → 分段雜湊 → verify → 補傳。
+// 照片一張一個 PUT，帶整張的 SHA-256，電腦驗過才算傳好。
 // 跑在自己的執行緒，連不上就每 3 秒重試，App 重開後會從電腦已收到的位置繼續。
 // language：送給電腦的 Accept-Language，電腦的錯誤訊息才會和 App 畫面用同一種語言
 class Uploader(private val store: Store, private val language: () -> String, private val onChange: () -> Unit) {
@@ -28,6 +29,7 @@ class Uploader(private val store: Store, private val language: () -> String, pri
         .readTimeout(120, TimeUnit.SECONDS) // verify 時電腦要算整支檔案的雜湊
         .build()
     private val jobs = CopyOnWriteArrayList<UploadJob>()
+    private val photos = CopyOnWriteArrayList(store.loadPhotoJobs())
 
     // 上次 App 被關掉時還在錄的影片：檔案沒有正常收尾，不傳，交給 MainActivity 回報失敗
     val interrupted: List<UploadJob>
@@ -67,20 +69,36 @@ class Uploader(private val store: Store, private val language: () -> String, pri
         persist()
     }
 
+    fun addPhoto(photo: PhotoUpload) {
+        photos.add(photo)
+        persistPhotos()
+    }
+
+    private fun removePhoto(photo: PhotoUpload) {
+        photos.remove(photo)
+        persistPhotos()
+    }
+
     // 畫面上顯示的傳輸狀態。有影片沒傳到電腦時一定要說，不能顯示「都已傳到電腦」
     fun summary(res: Resources): String {
         val recording = jobs.count { it.size < 0 }
         val left = jobs.filter { it.size >= 0 }.sumOf { (it.size - it.sent).coerceAtLeast(0) }
-        val orphans = store.orphans.count { File(it).exists() }
+        val orphans = store.orphans.filter { File(it).exists() }
+        val orphanPhotos = orphans.count(::isPhoto)
+        val orphanVideos = orphans.size - orphanPhotos
         val parts = mutableListOf<String>()
         if (recording > 0) parts += res.getString(R.string.upload_streaming)
         val finishing = jobs.size - recording
         if (finishing > 0) parts += res.getQuantityString(R.plurals.upload_finishing, finishing, finishing, formatBytes(left))
-        if (orphans > 0) parts += res.getQuantityString(R.plurals.upload_orphans, orphans, orphans)
+        if (photos.isNotEmpty()) parts += res.getQuantityString(R.plurals.upload_photos, photos.size, photos.size)
+        if (orphanVideos > 0) parts += res.getQuantityString(R.plurals.upload_orphans, orphanVideos, orphanVideos)
+        if (orphanPhotos > 0) parts += res.getQuantityString(R.plurals.upload_photo_orphans, orphanPhotos, orphanPhotos)
         return if (parts.isEmpty()) res.getString(R.string.upload_done) else parts.joinToString(res.getString(R.string.upload_separator))
     }
 
     private fun persist() = store.saveJobs(jobs)
+
+    private fun persistPhotos() = store.savePhotoJobs(photos)
 
     private fun loop() {
         while (running) {
@@ -115,6 +133,27 @@ class Uploader(private val store: Store, private val language: () -> String, pri
                 }
                 onChange()
             }
+            for (photo in photos) {
+                if (!running) return
+                if (System.currentTimeMillis() < photo.retryAt) continue
+                try {
+                    if (sendPhoto(photo)) store.transferred = store.transferred + photo.path
+                    removePhoto(photo)
+                } catch (e: StatusException) {
+                    // 404：電腦不認得這組照片了（例如在電腦上被刪掉，或換了一台電腦）；一直回 400：這張照片電腦收不了。
+                    // 都不再傳，列在「沒傳到電腦」，讓使用者可以存到手機的相簿
+                    if (e.status == 404 || (e.status == 400 && ++photo.rejected >= 5)) {
+                        Log.w(TAG, "電腦不收 ${photo.photoId} 第 ${photo.index} 張（HTTP ${e.status}），改列在沒傳到電腦")
+                        removePhoto(photo)
+                        store.orphans = store.orphans + photo.path
+                    } else {
+                        retryPhotoLater(photo, e)
+                    }
+                } catch (e: Exception) {
+                    retryPhotoLater(photo, e)
+                }
+                onChange()
+            }
             Thread.sleep(500)
         }
     }
@@ -124,6 +163,27 @@ class Uploader(private val store: Store, private val language: () -> String, pri
         client.connectionPool.evictAll() // 別再用到其他可能也卡住的舊連線
         job.retryAt = System.currentTimeMillis() + 1000
         job.resync = true
+    }
+
+    private fun retryPhotoLater(photo: PhotoUpload, e: Exception) {
+        Log.w(TAG, "照片上傳暫停，3 秒後重試：${e.message}")
+        client.connectionPool.evictAll()
+        photo.retryAt = System.currentTimeMillis() + 3000
+    }
+
+    // 整張一次傳，電腦比對 SHA-256。檔案已經不在了（例如被清掉）回傳 false
+    private fun sendPhoto(photo: PhotoUpload): Boolean {
+        val file = File(photo.path)
+        if (!file.exists()) return false
+        val bytes = file.readBytes()
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        call(
+            "PUT",
+            "/api/photo-upload/${photo.photoId}/${photo.index}",
+            bytes.toRequestBody(JPEG),
+            mapOf("X-Sha256" to hash, "X-Taken-At" to photo.takenAt.toString()),
+        )
+        return true
     }
 
     // 回傳 true 表示這支影片已傳完並驗證通過
@@ -190,14 +250,14 @@ class Uploader(private val store: Store, private val language: () -> String, pri
         return hashes
     }
 
-    private fun call(method: String, path: String, body: RequestBody?): JSONObject {
+    private fun call(method: String, path: String, body: RequestBody?, headers: Map<String, String> = emptyMap()): JSONObject {
         val base = store.serverUrl ?: throw IOException("not paired")
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url(base + path)
             .header("X-Device-Token", store.token ?: "")
             .header("Accept-Language", language())
-            .method(method, body)
-            .build()
+        for ((name, value) in headers) builder.header(name, value)
+        val request = builder.method(method, body).build()
         client.newCall(request).execute().use { res ->
             val text = res.body.string()
             val json = if (text.isBlank()) JSONObject() else JSONObject(text)
@@ -220,9 +280,13 @@ class Uploader(private val store: Store, private val language: () -> String, pri
         private const val PIECE = 4 * 1024 * 1024
         private const val TAIL_GUARD = 256L * 1024
         private val OCTET = "application/octet-stream".toMediaType()
+        private val JPEG = "image/jpeg".toMediaType()
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 }
+
+// 照片（JPEG）還是影片：沒傳到電腦時分開說，存到手機時也放到不同的資料夾
+fun isPhoto(path: String) = path.endsWith(".jpg", ignoreCase = true) || path.endsWith(".jpeg", ignoreCase = true)
 
 // 數字和單位之間用不換行空格，對話框裡才不會把「2 MB」拆成兩行
 fun formatBytes(n: Long): String = when {

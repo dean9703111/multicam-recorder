@@ -36,6 +36,16 @@
 //   收到 cameraControls 後依硬體步進套用曝光補償；手動白平衡使用 R/G_even/G_odd/B 線性增益。
 //   status.cameraControls 回報接受的值（自動 WB 時 gains 是實測值），controlsLocked 表示錄影期間鎖定不可改。
 //   設定保存在手機；本機 App 的修改也透過 status 同步，重連時電腦不覆蓋手機設定。
+// - 拍照：features 含 photo，hello.camera.flash 表示有閃光燈（可以閃手電筒提醒）。收到 photo 後把相機切到拍照模式，
+//   從 startAt（電腦時間）開始倒數：螢幕上顯示大大的倒數，flash 為 true 而且有閃光燈時每秒閃一下手電筒，
+//   最後一下在拍之前至少 0.8 秒結束，免得影響曝光。startAt + countdownSec 秒拍第一張，之後每 intervalMs 一張，共 count 張
+//   （單張時 count 是 1）。照片取不超過 width × height 的最大 16:9（沒有就取面積最接近的），方向照當下拿的方向。
+//   拍完送 photoDone（taken 是實際拍到的張數，手機跟不上時可能比 count 少），再把每一張用
+//   PUT /api/photo-upload/:photoId/:index（index 從 0 開始）傳整張 JPEG，header 帶 X-Device-Token、
+//   X-Sha256（整張的 SHA-256，十六進位）、X-Taken-At（實際拍攝時間，換算成電腦時間的毫秒）。
+//   回 400 就重傳；回 404 不要再傳，照片留在手機上（可以存到手機的相簿）。已經傳過的再傳一次照樣回成功。
+//   錄影中、拍照中收到 photo 回 photoFailed busy。收到 photoCancel：還沒拍第一張就取消，回 photoFailed cancelled；
+//   連拍到一半就停下來，照樣送 photoDone（taken 是已經拍到的張數）。
 
 export type Resolution = '2160p' | '1440p' | '1080p' | '720p';
 
@@ -64,6 +74,7 @@ export interface CameraCapabilities {
   exposureRange?: [number, number]; // EV（曝光補償），不是快門或 ISO
   exposureStep?: number;
   manualWhiteBalance?: boolean;
+  flash?: boolean; // 有閃光燈：拍照倒數時可以閃手電筒提醒（舊版 App 沒有回報）
 }
 
 export interface CameraControls {
@@ -128,6 +139,13 @@ export type FailureCode =
   | 'appClosed'
   | 'recorderError';
 
+// 拍照：single 單張、burst 連拍
+export type PhotoMode = 'single' | 'burst';
+
+// 手機回報拍照失敗的代碼：busy 正在錄影或拍照、cameraNotReady 相機還沒準備好、captureFailed 拍照失敗（detail 是系統的訊息）、
+// cancelled 還沒拍第一張就取消、storageFull 手機空間不夠
+export type PhotoFailureCode = 'busy' | 'cameraNotReady' | 'captureFailed' | 'cancelled' | 'storageFull';
+
 // 手機 → 電腦
 export type DeviceMessage =
   // features：'preview'、'zoom'、'audio'；lang 是手機的語言（例如 zh-TW、en），電腦送給這支手機的訊息會用這個語言
@@ -148,7 +166,10 @@ export type DeviceMessage =
   | { type: 'audio'; level: number } // dBFS，-90（沒有聲音）到 0（最大）
   | { type: 'recordingStopped'; fileId: string; reason: StopReason; durationMs: number; size: number }
   // error 是給舊版電腦端看的說明文字；新版看 code 和 detail
-  | { type: 'recordingFailed'; fileId: string; error: string; code?: FailureCode; detail?: string };
+  | { type: 'recordingFailed'; fileId: string; error: string; code?: FailureCode; detail?: string }
+  // 拍完了：taken 是實際拍到幾張；width、height 是照片的寬高（直拿時是直的寬高）
+  | { type: 'photoDone'; photoId: string; taken: number; width?: number; height?: number; orientation?: Orientation }
+  | { type: 'photoFailed'; photoId: string; code: PhotoFailureCode; detail?: string };
 
 // 電腦 → 手機
 export type ServerMessage =
@@ -161,6 +182,22 @@ export type ServerMessage =
   | { type: 'zoom'; ratio: number }
   | ({ type: 'cameraControls' } & CameraControls)
   | { type: 'preview'; on: boolean } // 電腦上有人在看這支手機的即時畫面時才開
+  // 拍照：startAt 開始倒數，倒數 countdownSec 秒拍第一張，之後每 intervalMs 一張，共 count 張；fileName 是電腦上的檔名或資料夾名稱
+  | {
+      type: 'photo';
+      photoId: string;
+      groupId: string;
+      mode: PhotoMode;
+      fileName: string;
+      startAt: number;
+      countdownSec: number;
+      count: number;
+      intervalMs: number;
+      flash: boolean;
+      width: number;
+      height: number;
+    }
+  | { type: 'photoCancel'; photoId: string }
   | { type: 'error'; code: 'unpaired'; message: string };
 
 export const CHUNK_SIZE = 16 * 1024 * 1024;

@@ -63,7 +63,7 @@ import java.io.File
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-// 唯一的畫面：相機預覽加上狀態。錄影的開始和停止都由電腦控制。
+// 唯一的畫面：相機預覽加上狀態。錄影的開始和停止、拍照都由電腦控制。
 // App 必須留在前景、螢幕不能關（Android 不讓背景 App 用相機），切到背景時會先把錄影正常收尾。
 // 畫面跟著手機怎麼拿轉向，直拿錄直的、橫拿錄橫的。
 class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
@@ -78,12 +78,27 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         var stopping = false
     }
 
+    // 電腦送來的一次拍照（單張或連拍）。時間都是手機時間
+    private class Photo(
+        val photoId: String,
+        val burst: Boolean,
+        val count: Int,
+        val intervalMs: Long,
+        val startAt: Long, // 開始倒數
+        val firstAt: Long, // 拍第一張
+        val orientation: String, // 開始時鎖住的方向
+    ) {
+        var cancelled = false
+        var flashed = false // 螢幕已經閃過白光
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private lateinit var store: Store
     private lateinit var link: ServerLink
     private lateinit var uploader: Uploader
     private lateinit var camera: CameraRecorder
     private lateinit var moviesDir: File
+    private lateinit var picturesDir: File
 
     private lateinit var nameView: TextView
     private lateinit var connectionView: TextView
@@ -94,22 +109,29 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
     private lateinit var scanButton: Button
     private lateinit var dimButton: Button
     private lateinit var cleanButton: Button
+    private lateinit var photoBox: View
+    private lateinit var photoCountView: TextView
+    private lateinit var photoNoteView: TextView
+    private lateinit var photoFlashView: View
 
     private var surface: Surface? = null
     private var cameraReady = false
     private var videoSize = Size(3840, 2160) // 預設 4K，收到電腦的設定後更新
     private var overlayPortrait = false // 目前的狀態列是不是直拿的版面
 
-    // 錄影的方向在開始時就決定了，錄影中鎖住畫面方向，預覽和即時畫面才會跟錄的一樣。
-    // 錄影中也攔下返回鍵和返回手勢：離開這個畫面，這一台的錄影就會中斷。
+    // 錄影的方向在開始時就決定了，錄影中鎖住畫面方向，預覽和即時畫面才會跟錄的一樣。拍照也一樣。
+    // 錄影、拍照中也攔下返回鍵和返回手勢：離開這個畫面，相機就會中斷。
     private var recording: Recording? = null
         set(value) {
             field = value
-            requestedOrientation =
-                if (value != null) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-            blockBack(value != null)
+            updateLock()
         }
-    private val backWhileRecording = OnBackInvokedCallback { toast(getString(R.string.back_while_recording)) }
+    private var photo: Photo? = null
+        set(value) {
+            field = value
+            updateLock()
+        }
+    private val backWhileRecording = OnBackInvokedCallback { toast(backMessage()) }
     private var backBlocked = false
     private val thermalListener = PowerManager.OnThermalStatusChangedListener { sendStatus() }
     private var recordingMic: AudioDeviceInfo? = null // 錄影中實際用的麥克風
@@ -157,6 +179,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
 
         store = Store(this)
         moviesDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)!!
+        picturesDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES)!!
         camera = CameraRecorder(this, this)
         videoSize = camera.videoSize(videoSize.width, videoSize.height)
         val natural = camera.naturalPreviewSize
@@ -173,10 +196,15 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             .put("exposureRange", JSONArray().put(camera.exposureMin).put(camera.exposureMax))
             .put("exposureStep", camera.exposureStep)
             .put("manualWhiteBalance", camera.manualWhiteBalanceSupported)
+            .put("flash", camera.flashAvailable)
         link = ServerLink(store, this, capabilities, ::languageTag)
 
         camera.setControls(store.cameraControls)
         guideView = findViewById(R.id.guide)
+        photoBox = findViewById(R.id.photo_box)
+        photoCountView = findViewById(R.id.photo_count)
+        photoNoteView = findViewById(R.id.photo_note)
+        photoFlashView = findViewById(R.id.photo_flash)
         bindOverlay()
 
         val preview = findViewById<SurfaceView>(R.id.preview)
@@ -231,6 +259,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         if (!usable) return
         main.removeCallbacks(loop)
         main.removeCallbacks(capture)
+        main.removeCallbacks(photoTick)
         // 按返回鍵離開、或被系統重建（換語言、字體大小、深色模式）時，下次開啟的畫面會重新連線、接著上傳，
         // 這裡的要關掉：留著的話兩條連線會互相踢掉，兩個上傳也會同時傳同一支影片
         link.close()
@@ -248,6 +277,14 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         if (hasFocus) hideSystemBars()
     }
 
+    private fun updateLock() {
+        val busy = recording != null || photo != null
+        requestedOrientation = if (busy) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        blockBack(busy)
+    }
+
+    private fun backMessage() = getString(if (recording == null && photo != null) R.string.back_while_photo else R.string.back_while_recording)
+
     // Android 13 起用 OnBackInvokedCallback；之前的版本（和沒有改用新做法的系統）走 onBackPressed
     private fun blockBack(on: Boolean) {
         if (on == backBlocked) return
@@ -259,7 +296,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
 
     @Deprecated("Android 12 和舊的返回鍵還是走這裡")
     override fun onBackPressed() {
-        if (recording != null) toast(getString(R.string.back_while_recording)) else super.onBackPressed()
+        if (recording != null || photo != null) toast(backMessage()) else super.onBackPressed()
     }
 
     // 轉向時只換狀態列的版面，相機預覽、錄影和連線都不受影響
@@ -319,6 +356,8 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             "preview" -> setPreview(msg.optBoolean("on"))
             "start" -> startRecording(msg)
             "stop" -> stopRecording(msg.getString("fileId"), "user")
+            "photo" -> startPhoto(msg)
+            "photoCancel" -> cancelPhoto(msg.getString("photoId"))
             "error" -> toast(msg.optString("message"))
         }
         render()
@@ -571,6 +610,153 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         else -> getString(R.string.fail_start, detail)
     }
 
+    // ---------- 拍照 ----------
+
+    // 照 server/protocol.ts 的「拍照」：從 startAt 開始倒數，螢幕上顯示大大的倒數，拍下去的那一刻螢幕閃一下白光；
+    // 手電筒怎麼閃、什麼時候拍由 CameraRecorder 處理。每存好一張就排進上傳，拍完送 photoDone。
+    private fun startPhoto(msg: JSONObject) {
+        val photoId = msg.getString("photoId")
+        if (recording != null || photo != null) return reportPhotoFailed(photoId, "busy")
+        if (!cameraReady) return reportPhotoFailed(photoId, "cameraNotReady")
+        val burst = msg.optString("mode") == "burst"
+        val count = msg.optInt("count", 1).coerceIn(1, MAX_PHOTOS)
+        val intervalMs = msg.optLong("intervalMs").coerceAtLeast(0)
+        val size = Size(msg.optInt("width", 1920), msg.optInt("height", 1080))
+        // 電腦給的名稱只取最後一段，不會寫到別的資料夾
+        val name = File(msg.getString("fileName")).name
+        // 寬鬆估計：JPEG 大約每個像素半個位元組
+        val needed = count * size.width.toLong() * size.height / 2
+        val free = runCatching { StatFs(picturesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        if (free < CameraRecorder.FREE_SPACE_MARGIN + needed) return reportPhotoFailed(photoId, "storageFull")
+
+        val startAt = link.toLocalTime(msg.getLong("startAt"))
+        val firstAt = startAt + msg.optLong("countdownSec").coerceAtLeast(0) * 1000
+        val run = Photo(photoId, burst, count, intervalMs, startAt, firstAt, orientationName())
+        photo = run // 從這裡開始鎖住方向，下面算的照片方向才不會變
+        val dir = if (burst) File(picturesDir, name) else picturesDir
+        val wallNow = System.currentTimeMillis()
+        val upNow = SystemClock.uptimeMillis()
+        val spec = CameraRecorder.PhotoSpec(
+            size = size,
+            count = count,
+            startUptimeMs = upNow + (startAt - wallNow),
+            firstUptimeMs = upNow + (firstAt - wallNow),
+            intervalMs = intervalMs,
+            flash = msg.optBoolean("flash"),
+            orientation = camera.orientationHint(displayRotationDegrees()),
+            still = !burst,
+            fileFor = { i -> if (burst) File(dir, "%s_%03d.jpg".format(name, i + 1)) else File(dir, name) },
+        )
+        camera.takePhotos(spec, object : CameraRecorder.PhotoListener {
+            override fun onShot(index: Int, file: File, takenAtMs: Long) {
+                uploader.addPhoto(PhotoUpload(photoId, index, file.path, link.toServerTime(takenAtMs)))
+                render()
+            }
+
+            override fun onDone(taken: Int, size: Size, stoppedBy: String?) {
+                link.send(
+                    JSONObject().put("type", "photoDone").put("photoId", photoId).put("taken", taken)
+                        .put("width", size.width).put("height", size.height).put("orientation", run.orientation),
+                    queueIfOffline = true,
+                )
+                if (stoppedBy != null && stoppedBy != "cancelled") toast(photoFailureText(stoppedBy, ""))
+                endPhoto(run)
+            }
+
+            override fun onFailed(code: String, detail: String?) {
+                reportPhotoFailed(photoId, code, detail, toast = code != "cancelled")
+                endPhoto(run)
+            }
+        })
+        main.removeCallbacks(photoTick)
+        main.post(photoTick)
+        sendStatus()
+        render()
+    }
+
+    // 只理會現在這一次；已經拍完的不再回報，免得把電腦上拍好的那組改成失敗
+    private fun cancelPhoto(photoId: String) {
+        val run = photo ?: return
+        if (run.photoId != photoId || run.cancelled) return
+        run.cancelled = true
+        camera.cancelPhoto()
+    }
+
+    private fun endPhoto(run: Photo) {
+        if (photo === run) photo = null
+        main.removeCallbacks(photoTick)
+        photoBox.visibility = View.GONE
+        sendStatus()
+        render()
+    }
+
+    private fun reportPhotoFailed(photoId: String, code: String, detail: String? = null, toast: Boolean = true) {
+        link.send(
+            JSONObject().put("type", "photoFailed").put("photoId", photoId).put("code", code).put("detail", detail ?: ""),
+            queueIfOffline = true,
+        )
+        if (toast) toast(photoFailureText(code, detail ?: ""))
+    }
+
+    private fun photoFailureText(code: String, detail: String) = when (code) {
+        "busy" -> getString(R.string.photo_fail_busy)
+        "cameraNotReady" -> getString(R.string.fail_camera_not_ready)
+        "storageFull" -> getString(R.string.photo_fail_storage)
+        "cancelled" -> getString(R.string.photo_cancelled)
+        else -> getString(R.string.photo_fail_capture, detail)
+    }
+
+    // 倒數和連拍的進度，每 50 毫秒更新一次
+    private val photoTick = object : Runnable {
+        override fun run() {
+            val run = photo ?: return
+            val now = System.currentTimeMillis()
+            if (!run.flashed && !run.cancelled && now >= run.firstAt) {
+                run.flashed = true
+                flashScreen()
+            }
+            val left = run.firstAt - now
+            val elapsed = now - run.firstAt
+            val count: String
+            val note: String
+            when {
+                run.cancelled -> {
+                    count = ""
+                    note = getString(R.string.photo_cancelling)
+                }
+                now < run.startAt -> {
+                    count = ""
+                    note = getString(R.string.photo_get_ready)
+                }
+                left > 0 -> {
+                    count = ((left + 999) / 1000).toString()
+                    note = if (run.burst) resources.getQuantityString(R.plurals.photo_burst, run.count, run.count) else getString(R.string.photo_single)
+                }
+                run.burst && elapsed < run.count * run.intervalMs -> {
+                    count = ""
+                    note = getString(R.string.photo_burst_progress, minOf(run.count.toLong(), elapsed / run.intervalMs.coerceAtLeast(1) + 1).toInt(), run.count)
+                }
+                else -> {
+                    count = ""
+                    note = getString(R.string.photo_saving)
+                }
+            }
+            photoCountView.text = count
+            photoCountView.visibility = if (count.isEmpty()) View.GONE else View.VISIBLE
+            photoNoteView.text = note
+            photoBox.visibility = View.VISIBLE
+            main.postDelayed(this, 50)
+        }
+    }
+
+    // 拍下去的那一刻螢幕閃一下白光（不會拍進照片：照片是後鏡頭拍的）
+    private fun flashScreen() {
+        photoFlashView.animate().cancel()
+        photoFlashView.alpha = 0.9f
+        photoFlashView.visibility = View.VISIBLE
+        photoFlashView.animate().alpha(0f).setDuration(300).withEndAction { photoFlashView.visibility = View.GONE }.start()
+    }
+
     // ---------- 相機的事件 ----------
 
     override fun onReadyChanged(ready: Boolean) {
@@ -802,6 +988,11 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
 
         val rec = recording
         when {
+            rec == null && photo != null -> {
+                timerView.setText(R.string.timer_photo)
+                timerView.setTextColor(TEXT)
+                timerView.visibility = View.VISIBLE
+            }
             rec == null -> timerView.visibility = View.GONE
             rec.startedAt == 0L -> {
                 timerView.setText(R.string.timer_starting)
@@ -820,14 +1011,15 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
                 timerView.visibility = View.VISIBLE
             }
         }
-        // 錄影中不能掃描或清檔案：掃描會切到別的畫面，錄影就會中斷
-        scanButton.isEnabled = rec == null
+        // 錄影、拍照中不能掃描或清檔案：掃描會切到別的畫面，相機就會中斷
+        val busy = rec != null || photo != null
+        scanButton.isEnabled = !busy
         val cleanable = store.transferred.count { File(it).exists() }
         cleanButton.text = if (cleanable > 0) getString(R.string.toolbar_clean_count, if (cleanable > 99) "99+" else cleanable.toString()) else getString(R.string.toolbar_clean)
         cleanButton.contentDescription = if (cleanable > 0) getString(R.string.clean_count, cleanable) else getString(R.string.clean)
         cleanButton.tooltipText = cleanButton.contentDescription
         updateDimButton()
-        cleanButton.isEnabled = rec == null && cleanable > 0
+        cleanButton.isEnabled = !busy && cleanable > 0
     }
 
     private fun toggleDim() {
@@ -859,6 +1051,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             .setMessage(resources.getQuantityString(R.plurals.clean_confirm, files.size, files.size, formatBytes(files.sumOf { it.length() })))
             .setPositiveButton(R.string.delete) { _, _ ->
                 files.forEach { it.delete() }
+                removeEmptyBurstFolders(files)
                 store.transferred = emptySet()
                 sendStatus()
                 toast(getString(R.string.cleared))
@@ -867,48 +1060,76 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             .show()
     }
 
-    // ---------- 沒傳到電腦的影片 ----------
+    // 連拍的照片放在同名的資料夾，裡面的照片都刪掉了就把資料夾也刪掉
+    private fun removeEmptyBurstFolders(files: List<File>) {
+        files.mapNotNull { it.parentFile }.distinct()
+            .filter { it.parentFile == picturesDir && it.list()?.isEmpty() == true }
+            .forEach { it.delete() }
+    }
 
-    // 電腦不認得了的影片（例如在電腦上被刪掉，或換了一台電腦）。檔案還在手機上，不能默默不管。
+    // ---------- 沒傳到電腦的影片和照片 ----------
+
+    // 電腦不認得了的影片和照片（例如在電腦上被刪掉，或換了一台電腦）。檔案還在手機上，不能默默不管。
     private fun orphanFiles(): List<File> = store.orphans.map(::File).filter { it.exists() }
 
     private fun confirmSaveOrphans() {
         val files = orphanFiles()
+        val (photos, videos) = files.partition { isPhoto(it.path) }
+        val message = listOfNotNull(
+            videos.takeIf { it.isNotEmpty() }?.let { resources.getQuantityString(R.plurals.orphans_message, it.size, it.size, formatBytes(it.sumOf { f -> f.length() })) },
+            photos.takeIf { it.isNotEmpty() }?.let { resources.getQuantityString(R.plurals.photo_orphans_message, it.size, it.size, formatBytes(it.sumOf { f -> f.length() })) },
+        ).joinToString("\n\n")
         AlertDialog.Builder(this)
             .setTitle(R.string.orphans_title)
-            .setMessage(resources.getQuantityString(R.plurals.orphans_message, files.size, files.size, formatBytes(files.sumOf { it.length() })))
+            .setMessage(message)
             .setPositiveButton(R.string.orphans_save) { _, _ -> saveOrphans(files) }
             .setNegativeButton(R.string.orphans_later, null)
             .show()
     }
 
-    // 存到系統的「影片／MultiCamRecorder」資料夾：相簿和檔案管理員都看得到，解除安裝 App 也不會被刪。存好就刪掉 App 裡的那份。
+    // 影片存到系統的「影片／MultiCamRecorder」、照片存到「相片／MultiCamRecorder」：相簿和檔案管理員都看得到，
+    // 解除安裝 App 也不會被刪。存好就刪掉 App 裡的那份。
     private fun saveOrphans(files: List<File>) {
         toast(getString(R.string.orphans_saving))
         thread {
             val failed = files.filterNot { file ->
-                runCatching { exportToMovies(file) }.isSuccess.also { ok -> if (ok) file.delete() }
+                runCatching { exportToGallery(file) }.isSuccess.also { ok -> if (ok) file.delete() }
             }
+            removeEmptyBurstFolders(files)
             main.post {
                 store.orphans = failed.map { it.path }.toSet()
-                toast(if (failed.isEmpty()) getString(R.string.orphans_saved) else getString(R.string.orphans_failed, failed.size))
+                val saved = files - failed.toSet()
+                toast(
+                    if (failed.isNotEmpty()) resources.getQuantityString(R.plurals.orphans_failed, failed.size, failed.size)
+                    else listOfNotNull(
+                        getString(R.string.orphans_saved).takeIf { saved.any { !isPhoto(it.path) } },
+                        getString(R.string.orphans_saved_photos).takeIf { saved.any { isPhoto(it.path) } },
+                    ).joinToString("\n"),
+                )
                 render()
             }
         }
     }
 
-    private fun exportToMovies(file: File) {
+    private fun exportToGallery(file: File) {
+        val photo = isPhoto(file.path)
+        // 連拍的照片放在同名的資料夾裡
+        val folder = file.parentFile?.takeIf { photo && it != picturesDir }?.let { "/${it.name}" } ?: ""
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/MultiCamRecorder")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, if (photo) "image/jpeg" else "video/mp4")
+            put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                if (photo) "${Environment.DIRECTORY_PICTURES}/MultiCamRecorder$folder" else "${Environment.DIRECTORY_MOVIES}/MultiCamRecorder",
+            )
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-            ?: error("MediaStore insert failed")
+        val collection = if (photo) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
         try {
             contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
-            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             contentResolver.delete(uri, null, null) // 沒存完的不要留著
             throw e
@@ -956,6 +1177,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         private const val RED = 0xFFFF3B3B.toInt()
         private const val AMBER = 0xFFFFB000.toInt()
         private const val PREVIEW_INTERVAL_MS = 200L // 每秒 5 張
+        private const val MAX_PHOTOS = 100 // 和 server/photo.ts 的 MAX_PHOTOS 一致
 
         private fun sizeOf(resolution: String) = when (resolution) {
             "2160p" -> Size(3840, 2160)

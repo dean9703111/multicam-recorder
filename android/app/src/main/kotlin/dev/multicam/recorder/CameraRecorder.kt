@@ -2,10 +2,12 @@ package dev.multicam.recorder
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -15,6 +17,7 @@ import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaRecorder
 import android.os.Handler
@@ -28,7 +31,10 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import org.json.JSONArray
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.Executor
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
@@ -41,6 +47,8 @@ import kotlin.math.roundToInt
 // - 臉部優先：場景模式 FACE_PRIORITY，對焦、曝光、白平衡以人臉為準，畫面裡沒有人臉時跟自動一樣。
 //   部分手機（例如 Pixel）的場景模式是 session 參數，改了要重建 session。
 // - 鎖定曝光、白平衡和對焦：開始錄影的那一刻鎖住，停止後恢復自動。
+//
+// 拍照時把 session 換成「預覽 + JPEG」，拍完換回錄影用的 session，平常的錄影完全不受影響（見下面「拍照」）。
 //
 // 對外的方法都可以從主執行緒呼叫，實際工作在 camera 執行緒做，結果回到主執行緒。
 class CameraRecorder(private val context: Context, private val listener: Listener) {
@@ -61,6 +69,47 @@ class CameraRecorder(private val context: Context, private val listener: Listene
 
     // 開始錄影失敗：code 照 server/protocol.ts 的 FailureCode，電腦會用自己的語言顯示
     class StartFailure(val code: String, message: String) : Exception(message)
+
+    // 一次拍照（單張或連拍）。時間都是 SystemClock.uptimeMillis。
+    // size：照片不超過的大小（橫的寬高）；orientation：照片要轉幾度（JPEG_ORIENTATION）；
+    // still：單張用拍照的畫質，連拍用錄影的設定才跟得上速度；fileFor：第幾張存到哪個檔案
+    class PhotoSpec(
+        val size: Size,
+        val count: Int,
+        val startUptimeMs: Long, // 開始倒數
+        val firstUptimeMs: Long, // 拍第一張
+        val intervalMs: Long,
+        val flash: Boolean, // 倒數時閃手電筒提醒
+        val orientation: Int,
+        val still: Boolean,
+        val fileFor: (Int) -> File,
+    )
+
+    // 都在主執行緒回報。每存好一張就 onShot；最後一定是 onDone 或 onFailed 其中一個。
+    // onDone 的 size 是轉正後的寬高；stoppedBy 是提早停下來的原因（例如 storageFull），照常拍完是 null。
+    // onFailed 的 code 照 server/protocol.ts 的 PhotoFailureCode
+    interface PhotoListener {
+        fun onShot(index: Int, file: File, takenAtMs: Long)
+        fun onDone(taken: Int, size: Size, stoppedBy: String?)
+        fun onFailed(code: String, detail: String?)
+    }
+
+    private class PhotoRun(val spec: PhotoSpec, val listener: PhotoListener, val reader: ImageReader, val size: Size) {
+        var session: CameraCaptureSession? = null // 拍照用的 session 建好了
+        var next = 0 // 下一張是第幾張（包含跟不上而跳過的）
+        var inFlight = 0 // 已經送出、還沒拿到照片的
+        var received = 0 // 拿到幾張，也是下一張照片的編號
+        var saved = 0 // 存好幾張；寫入失敗就停，存好的一定是 0 到 saved - 1
+        var writing = 0
+        @Volatile var writeFailed = false
+        var stopped = false // 取消了，或空間不夠：不再拍下一張
+        var failCode: String? = null
+        var failDetail: String? = null
+        var finished = false
+        var lagMs = 0L // 從送出到開始曝光大約多久，拍的時候提早這麼多送出
+        val lags = ArrayList<Long>()
+        val startedAt = HashMap<Long, Long>() // 感光元件的時間 → 手機時間
+    }
 
     private val thread = HandlerThread("camera").apply { start() }
     private val handler = Handler(thread.looper)
@@ -166,6 +215,13 @@ class CameraRecorder(private val context: Context, private val listener: Listene
     val lockSupported = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true &&
         characteristics.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
 
+    // 有閃光燈：拍照倒數時可以閃手電筒提醒
+    val flashAvailable = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+
+    // 照片的時間戳記和 SystemClock.elapsedRealtimeNanos 同一個基準，可以換算成實際拍到的時間；不是的話用收到通知的時間
+    private val realtimeTimestamps = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+        CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+
     // 以下只在 camera 執行緒存取
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
@@ -185,6 +241,13 @@ class CameraRecorder(private val context: Context, private val listener: Listene
     private var pendingStart: (() -> Unit)? = null // 等 session 重建好才開始
     private var ready = false
     private val startToken = Any()
+    private var photo: PhotoRun? = null // 拍照中
+    private var torch = false // 拍照倒數時的手電筒
+    private val photoToken = Any()
+
+    // 照片寫進檔案在自己的執行緒做，連拍時才不會卡住相機
+    private val writerThread = HandlerThread("photo-writer").apply { start() }
+    private val writer = Handler(writerThread.looper)
 
     // 錄影中的音量：MediaRecorder 回報上次問到現在最大的振幅（0–32767），換成 dBFS
     private val levelPoll = object : Runnable {
@@ -251,13 +314,13 @@ class CameraRecorder(private val context: Context, private val listener: Listene
     fun configure(size: Size, facePriority: Boolean) = handler.post {
         wantedSize = size
         wantedFacePriority = facePriority
-        if ((sessionSize != size || sessionFacePriority != facePriority) && recorder == null && prepared == null) createSession()
+        if ((sessionSize != size || sessionFacePriority != facePriority) && recorder == null && prepared == null && photo == null) createSession()
     }
 
     // 在 atUptimeMs（SystemClock.uptimeMillis）開始錄影
     fun start(file: File, spec: Spec, facePriority: Boolean, orientationHint: Int, atUptimeMs: Long, done: (Result<Started>) -> Unit) = handler.post {
-        if (recorder != null || prepared != null || pendingStart != null) {
-            main.post { done(Result.failure(StartFailure("busy", "already recording"))) }
+        if (recorder != null || prepared != null || pendingStart != null || photo != null) {
+            main.post { done(Result.failure(StartFailure("busy", "already recording or taking photos"))) }
             return@post
         }
         val prepare: () -> Unit = {
@@ -330,9 +393,12 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         recorderSurface = null
         sessionSize = null
         thread.quitSafely()
+        writerThread.quitSafely()
     }
 
     private fun closeCamera() {
+        // 拍照到一半 App 切到背景：拍到的照樣交出去，沒拍到就回報失敗
+        photo?.let { finishPhoto(it, "captureFailed", "camera closed", restore = false) }
         handler.removeCallbacksAndMessages(startToken)
         handler.removeCallbacks(retryOpen)
         handler.removeCallbacks(levelPoll)
@@ -371,6 +437,7 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         device = null
         session = null
         setReady(false)
+        photo?.let { finishPhoto(it, "captureFailed", message, restore = false) }
         main.post { listener.onCameraError(message) }
     }
 
@@ -430,10 +497,23 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         val builder = device!!.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
         builder.addTarget(previewSurface!!)
         if (record) builder.addTarget(recorderSurface!!)
+        applyControls(builder)
+        if (afTrigger != null) builder.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
+        // 開始錄影的那一刻鎖住，停止後的預覽恢復自動
+        if (record && lockExposure && lockSupported) {
+            builder.set(CaptureRequest.CONTROL_AE_LOCK, true)
+            if (controls.whiteBalance == "auto") builder.set(CaptureRequest.CONTROL_AWB_LOCK, true)
+        }
+        // 拍照倒數時閃手電筒（只有拍照的 session 會打開）
+        if (torch && flashAvailable) builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+        return builder.build()
+    }
+
+    // 預覽、錄影、拍照共用的相機設定：幀率、變焦、對焦、臉部優先、曝光補償、白平衡
+    private fun applyControls(builder: CaptureRequest.Builder) {
         builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange(fps))
         builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
         if (continuousAf) builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-        if (afTrigger != null) builder.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
         builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
         if (sessionFacePriority && facePrioritySupported && controls.whiteBalance == "auto" && controls.exposureEv == 0.0) {
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
@@ -449,12 +529,6 @@ class CameraRecorder(private val context: Context, private val listener: Listene
             builder.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, autoTransform ?: ColorSpaceTransform(intArrayOf(
                 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1)))
         } else builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-        // 開始錄影的那一刻鎖住，停止後的預覽恢復自動
-        if (record && lockExposure && lockSupported) {
-            builder.set(CaptureRequest.CONTROL_AE_LOCK, true)
-            if (controls.whiteBalance == "auto") builder.set(CaptureRequest.CONTROL_AWB_LOCK, true)
-        }
-        return builder.build()
     }
 
     // 固定幀率最好；沒有的話選上限相同、下限最高的範圍
@@ -556,6 +630,297 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         }
     }
 
+    // ---------- 拍照 ----------
+    //
+    // 收到拍照時把 session 換成「預覽 + JPEG」（每支手機都保證支援的組合），拍完換回錄影用的 session。
+    // 倒數時每秒閃一下手電筒，最後一下在拍之前至少 0.8 秒結束，免得影響曝光。
+    // 各台手機要同時拍：先用幾個只到預覽的 capture 量出這支手機從送出到開始曝光要多久，拍的時候提早這麼多送出；
+    // 實際拍到的時間用感光元件的時間戳記換算，回報給電腦。連拍時前面的還沒拍好就跳過這一張（手機跟不上這個速度），
+    // 所以張數可能比要求的少；存好的照片一定從 0 連續編號。
+
+    // 不超過 max 的最大 16:9；沒有的話取面積最接近的
+    fun photoSize(max: Size): Size {
+        val sizes = streamMap.getOutputSizes(ImageFormat.JPEG)
+        return sizes.filter { it.width * 9 == it.height * 16 && it.width <= max.width && it.height <= max.height }.maxByOrNull { it.width }
+            ?: sizes.minBy { abs(it.width.toLong() * it.height - max.width.toLong() * max.height) }
+    }
+
+    fun takePhotos(spec: PhotoSpec, listener: PhotoListener) = handler.post {
+        if (recorder != null || prepared != null || pendingStart != null || photo != null) {
+            main.post { listener.onFailed("busy", null) }
+            return@post
+        }
+        if (device == null || previewSurface == null || session == null) {
+            main.post { listener.onFailed("cameraNotReady", null) }
+            return@post
+        }
+        val size = photoSize(spec.size)
+        val reader = try {
+            ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, if (spec.count > 1) MAX_IN_FLIGHT + 2 else 2)
+        } catch (e: Exception) {
+            main.post { listener.onFailed("captureFailed", e.message) }
+            return@post
+        }
+        val run = PhotoRun(spec, listener, reader, size)
+        photo = run
+        reader.setOnImageAvailableListener({ onImage(run, it) }, handler)
+        createPhotoSession(run)
+        // 保險：相機一直沒有回應（例如 session 建不起來也沒通知）也不要一直卡在拍照中，之後都不能錄影
+        val deadline = maxOf(spec.firstUptimeMs, SystemClock.uptimeMillis()) + spec.count * spec.intervalMs + 15_000
+        handler.postAtTime({ if (photo === run && !run.finished) finishPhoto(run, "captureFailed", "camera didn't respond") }, deadline)
+    }
+
+    // 電腦取消：還沒拍的不拍了，已經送出的等它拍完存好
+    fun cancelPhoto() = handler.post {
+        photo?.let { stopShooting(it, null, null) }
+    }
+
+    private fun createPhotoSession(run: PhotoRun) {
+        val camera = device ?: return finishPhoto(run, "cameraNotReady", null)
+        val preview = previewSurface ?: return finishPhoto(run, "cameraNotReady", null)
+        session?.close()
+        session = null
+        val generation = ++sessionGeneration
+        val outputs = listOf(OutputConfiguration(preview), OutputConfiguration(run.reader.surface))
+        val callback = object : CameraCaptureSession.StateCallback() {
+            override fun onConfigured(s: CameraCaptureSession) {
+                if (device !== camera || generation != sessionGeneration || photo !== run) {
+                    s.close()
+                    return
+                }
+                session = s
+                run.session = s
+                try {
+                    s.setRepeatingRequest(request(record = false), captureResults, handler)
+                } catch (e: Exception) {
+                    return finishPhoto(run, "captureFailed", e.message)
+                }
+                schedulePhoto(run)
+            }
+
+            override fun onConfigureFailed(s: CameraCaptureSession) {
+                if (generation != sessionGeneration || photo !== run) return
+                finishPhoto(run, "captureFailed", context.getString(R.string.camera_unsupported_config, "${run.size.width}×${run.size.height}"))
+            }
+
+            // 拍照的 session 關掉（換回錄影的 session，或相機關掉）之後才釋放照片的緩衝區
+            override fun onClosed(s: CameraCaptureSession) {
+                runCatching { run.reader.close() }
+            }
+        }
+        val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, executor, callback)
+        config.sessionParameters = request(record = false)
+        try {
+            camera.createCaptureSession(config)
+        } catch (e: Exception) {
+            finishPhoto(run, "captureFailed", e.message)
+        }
+    }
+
+    private fun schedulePhoto(run: PhotoRun) {
+        val spec = run.spec
+        val now = SystemClock.uptimeMillis()
+        // 相機太久才準備好就放棄，免得很晚才突然拍
+        if (now - spec.firstUptimeMs > 5000) return finishPhoto(run, "cameraNotReady", null)
+        if (spec.flash && flashAvailable) {
+            var t = spec.startUptimeMs
+            while (t + TORCH_PULSE_MS <= spec.firstUptimeMs - TORCH_GUARD_MS) {
+                if (t >= now) {
+                    handler.postAtTime({ setTorch(run, true) }, photoToken, t)
+                    handler.postAtTime({ setTorch(run, false) }, photoToken, t + TORCH_PULSE_MS)
+                }
+                t += 1000
+            }
+        }
+        if (spec.firstUptimeMs - now > 800) {
+            for (i in 0 until 3) handler.postAtTime({ measureLag(run) }, photoToken, now + 100 + i * 150L)
+        }
+        scheduleShot(run)
+    }
+
+    private fun scheduleShot(run: PhotoRun) {
+        if (run.stopped) return
+        if (run.next >= run.spec.count) {
+            // 都送出了：照片都回來、存好就收尾；相機一直沒把照片送回來也不要卡住
+            armPhotoTimeout(run)
+            return maybeFinishPhoto(run)
+        }
+        val at = run.spec.firstUptimeMs + run.next * run.spec.intervalMs - run.lagMs
+        handler.postAtTime({ shoot(run) }, photoToken, at) // 時間已過就馬上拍
+    }
+
+    private fun armPhotoTimeout(run: PhotoRun) {
+        handler.postAtTime({
+            if (photo === run) {
+                run.inFlight = 0
+                maybeFinishPhoto(run)
+            }
+        }, photoToken, SystemClock.uptimeMillis() + 4000)
+    }
+
+    private fun shoot(run: PhotoRun) {
+        if (photo !== run || run.stopped) return
+        val s = session ?: return finishPhoto(run, "cameraNotReady", null)
+        run.next++
+        if (run.inFlight < MAX_IN_FLIGHT) {
+            try {
+                s.capture(photoRequest(run), shotCallback(run), handler)
+                run.inFlight++
+            } catch (e: Exception) {
+                return finishPhoto(run, "captureFailed", e.message)
+            }
+        } // 不然就是前面的還沒拍好：這支手機跟不上這個速度，這一張跳過
+        scheduleShot(run)
+    }
+
+    private fun photoRequest(run: PhotoRun): CaptureRequest {
+        val still = run.spec.still
+        val builder = device!!.createCaptureRequest(if (still) CameraDevice.TEMPLATE_STILL_CAPTURE else CameraDevice.TEMPLATE_RECORD)
+        builder.addTarget(run.reader.surface)
+        applyControls(builder)
+        builder.set(CaptureRequest.JPEG_ORIENTATION, run.spec.orientation)
+        builder.set(CaptureRequest.JPEG_QUALITY, (if (still) 95 else 90).toByte())
+        builder.setTag(System.currentTimeMillis()) // 送出的時間，用來量延遲
+        return builder.build()
+    }
+
+    private fun shotCallback(run: PhotoRun) = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureStarted(s: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
+            val wall = wallTime(timestamp)
+            run.startedAt[timestamp] = wall
+            (request.tag as? Long)?.let { addLag(run, wall - it) }
+        }
+
+        override fun onCaptureFailed(s: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
+            if (failure.wasImageCaptured()) return // 照片還是會送來
+            run.inFlight = (run.inFlight - 1).coerceAtLeast(0)
+            maybeFinishPhoto(run)
+        }
+    }
+
+    // 只到預覽的 capture，量從送出到開始曝光要多久
+    private fun measureLag(run: PhotoRun) {
+        if (photo !== run) return
+        val s = session ?: return
+        runCatching {
+            val builder = device!!.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+            builder.addTarget(previewSurface!!)
+            applyControls(builder)
+            if (torch && flashAvailable) builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+            builder.setTag(System.currentTimeMillis())
+            s.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureStarted(s: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
+                    (request.tag as? Long)?.let { addLag(run, wallTime(timestamp) - it) }
+                }
+            }, handler)
+        }
+    }
+
+    // 取最近 5 次的中位數，免得偶爾一次特別慢就整個提早太多
+    private fun addLag(run: PhotoRun, lag: Long) {
+        run.lags.add(lag.coerceIn(0, 500))
+        if (run.lags.size > 5) run.lags.removeAt(0)
+        run.lagMs = run.lags.sorted()[run.lags.size / 2]
+    }
+
+    private fun wallTime(sensorTimestamp: Long): Long =
+        if (realtimeTimestamps) System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - sensorTimestamp) / 1_000_000
+        else System.currentTimeMillis()
+
+    private fun setTorch(run: PhotoRun, on: Boolean) {
+        if (photo !== run) return
+        torch = on
+        runCatching { session?.setRepeatingRequest(request(record = false), captureResults, handler) }
+    }
+
+    private fun onImage(run: PhotoRun, reader: ImageReader) {
+        val image = runCatching { reader.acquireNextImage() }.getOrNull() ?: return
+        val (bytes, timestamp) = try {
+            val buffer = image.planes[0].buffer
+            ByteArray(buffer.remaining()).also { buffer.get(it) } to image.timestamp
+        } finally {
+            image.close()
+        }
+        if (photo !== run || run.finished) return
+        run.inFlight = (run.inFlight - 1).coerceAtLeast(0)
+        val takenAt = run.startedAt.remove(timestamp) ?: wallTime(timestamp)
+        val index = run.received++
+        val file = run.spec.fileFor(index)
+        run.writing++
+        writer.post {
+            // 照順序寫，一張寫不進去後面的都不寫，存好的照片才會連續編號
+            val error = if (run.writeFailed) IOException("stopped") else runCatching { writeJpeg(file, bytes) }.exceptionOrNull()
+            if (error != null) run.writeFailed = true
+            handler.post {
+                run.writing--
+                if (error == null && !run.finished) {
+                    run.saved++
+                    main.post { run.listener.onShot(index, file, takenAt) }
+                } else {
+                    file.delete()
+                    if (error != null && !run.stopped) {
+                        if (error is StorageFull) stopShooting(run, "storageFull", null) else stopShooting(run, "captureFailed", error.message)
+                    }
+                }
+                maybeFinishPhoto(run)
+            }
+        }
+    }
+
+    private class StorageFull : IOException("storage full")
+
+    private fun writeJpeg(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        val free = runCatching { StatFs(file.parent).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        if (free < FREE_SPACE_MARGIN + bytes.size) throw StorageFull()
+        val part = File(file.path + ".part")
+        FileOutputStream(part).use { out ->
+            out.write(bytes)
+            out.fd.sync()
+        }
+        if (!part.renameTo(file)) throw IOException("can't rename ${part.name}")
+    }
+
+    private fun stopShooting(run: PhotoRun, code: String?, detail: String?) {
+        if (run.stopped || run.finished) return
+        run.stopped = true
+        if (code != null) {
+            run.failCode = code
+            run.failDetail = detail
+        }
+        handler.removeCallbacksAndMessages(photoToken)
+        if (torch) setTorch(run, false)
+        armPhotoTimeout(run)
+        maybeFinishPhoto(run)
+    }
+
+    private fun maybeFinishPhoto(run: PhotoRun) {
+        if (photo !== run || run.finished) return
+        val allSent = run.stopped || run.next >= run.spec.count
+        if (allSent && run.inFlight == 0 && run.writing == 0) finishPhoto(run, run.failCode, run.failDetail)
+    }
+
+    // restore：換回錄影用的 session（相機要關掉時不用）
+    private fun finishPhoto(run: PhotoRun, code: String?, detail: String?, restore: Boolean = true) {
+        if (run.finished) return
+        run.finished = true
+        handler.removeCallbacksAndMessages(photoToken)
+        if (photo === run) photo = null
+        torch = false
+        if (run.session == null) runCatching { run.reader.close() } // 拍照的 session 沒建成，不會有 onClosed
+        val saved = run.saved
+        val upright = if (run.spec.orientation % 180 == 90) Size(run.size.height, run.size.width) else run.size
+        val stopped = run.stopped
+        main.post {
+            when {
+                saved > 0 -> run.listener.onDone(saved, upright, code)
+                stopped && code == null -> run.listener.onFailed("cancelled", null)
+                else -> run.listener.onFailed(code ?: "captureFailed", detail)
+            }
+        }
+        if (restore && device != null && previewSurface != null) createSession()
+    }
+
     private fun setReady(value: Boolean) {
         if (ready == value) return
         ready = value
@@ -570,6 +935,9 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         )
         const val FREE_SPACE_MARGIN = 300L * 1000 * 1000 // 手機至少留這麼多空間給系統和其他 App
         private const val MIN_FILE_SIZE = 10L * 1000 * 1000
+        private const val MAX_IN_FLIGHT = 3 // 連拍時最多同時幾張還沒拍好，再多就跳過
+        private const val TORCH_PULSE_MS = 150L
+        private const val TORCH_GUARD_MS = 800L // 手電筒最後一下至少在拍之前這麼久結束
 
         // 有沒有後鏡頭；沒有的話這個 App 沒辦法用（MainActivity 會說明，不會當掉）
         fun hasBackCamera(context: Context): Boolean = runCatching {

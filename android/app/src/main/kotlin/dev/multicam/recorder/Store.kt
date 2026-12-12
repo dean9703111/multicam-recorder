@@ -15,7 +15,13 @@ class UploadJob(val fileId: String, val path: String) {
     var hashes: List<String>? = null
 }
 
-// 存在手機上的資料：裝置 ID、配對結果、還沒傳完的影片
+// 一張還沒傳到電腦的照片。takenAt 是實際拍到的時間，已經換算成電腦時間（毫秒）
+class PhotoUpload(val photoId: String, val index: Int, val path: String, val takenAt: Long) {
+    @Volatile var retryAt = 0L
+    @Volatile var rejected = 0 // 電腦回 400 的次數，一直被拒就不再傳
+}
+
+// 存在手機上的資料：裝置 ID、配對結果、還沒傳完的影片和照片
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("recorder", Context.MODE_PRIVATE)
 
@@ -57,6 +63,22 @@ class Store(context: Context) {
                 durationMs = o.getLong("durationMs")
             }
         }
+    }
+
+    fun loadPhotoJobs(): List<PhotoUpload> = runCatching {
+        val array = JSONArray(prefs.getString("photoJobs", "[]"))
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            PhotoUpload(o.getString("photoId"), o.getInt("index"), o.getString("path"), o.getLong("takenAt"))
+        }
+    }.getOrDefault(emptyList())
+
+    fun savePhotoJobs(jobs: List<PhotoUpload>) {
+        val array = JSONArray()
+        for (p in jobs) {
+            array.put(JSONObject().put("photoId", p.photoId).put("index", p.index).put("path", p.path).put("takenAt", p.takenAt))
+        }
+        prefs.edit().putString("photoJobs", array.toString()).apply()
     }
 
     fun saveJobs(jobs: List<UploadJob>) {

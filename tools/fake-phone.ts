@@ -7,6 +7,7 @@
 //                              [--max-resolution 1080p]（模擬錄不到 4K 的手機，要求更高的解析度時改用 1080p）
 //                              [--silent]（錄影中回報沒有聲音）[--hot]（回報手機太熱）[--free-gb 2]（回報手機只剩 2 GB）
 //                              [--offline-after 1000 --offline-for 12000]（開始錄影 1 秒後斷線 12 秒：WebSocket 和上傳都連不上）
+//                              [--no-photo]（模擬還不能拍照的舊版 App）[--no-flash]（模擬沒有閃光燈的手機，倒數時只顯示螢幕上的倒數）
 
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -46,6 +47,8 @@ const { values: args } = parseArgs({
     'free-gb': { type: 'string', default: '180' }, // 回報的手機剩餘空間
     'offline-after': { type: 'string' },
     'offline-for': { type: 'string', default: '10000' },
+    'no-photo': { type: 'boolean', default: false },
+    'no-flash': { type: 'boolean', default: false },
   },
 });
 
@@ -136,10 +139,9 @@ function connect(): void {
   ws = socket;
   socket.on('open', () => {
     log('已連線');
-    const camera = { facePriority: true, lockExposure: true, exposureRange: [-2, 2] as [number, number], exposureStep: 1 / 3, manualWhiteBalance: !args['no-manual-wb'] };
-    socket.send(
-      JSON.stringify({ type: 'hello', model, appVersion: 'fake-1', features: ['preview', 'zoom', 'audio', 'cameraControls'], camera, lang: args.lang } satisfies DeviceMessage),
-    );
+    const camera = { facePriority: true, lockExposure: true, exposureRange: [-2, 2] as [number, number], exposureStep: 1 / 3, manualWhiteBalance: !args['no-manual-wb'], flash: !args['no-flash'] };
+    const features = ['preview', 'zoom', 'audio', 'cameraControls', ...(args['no-photo'] ? [] : ['photo'])];
+    socket.send(JSON.stringify({ type: 'hello', model, appVersion: 'fake-1', features, camera, lang: args.lang } satisfies DeviceMessage));
     for (const m of outbox.splice(0)) socket.send(JSON.stringify(m));
     bestRtt = Infinity;
     for (let i = 0; i < 5; i++) setTimeout(() => sendMsg({ type: 'sync', t0: Date.now() }), i * 200);
@@ -209,6 +211,12 @@ function onMessage(m: ServerMessage): void {
       resolution = m.resolution;
       sendStatus();
       log(`電腦的錄影設定改成 ${m.resolution}，輔助框 ${m.guide}，臉部優先${m.facePriority ? '開' : '關'}、鎖定曝光${m.lockExposure ? '開' : '關'}`);
+      break;
+    case 'photo':
+      if (!args['no-photo']) startPhoto(m); // 舊版 App 看不懂這個指令，不理它
+      break;
+    case 'photoCancel':
+      cancelPhoto(m.photoId);
       break;
     case 'error':
       log(m.message);
@@ -381,7 +389,7 @@ function setPreview(on: boolean): void {
 const EOI = Buffer.from([0xff, 0xd9]);
 
 function startRecording(m: Extract<ServerMessage, { type: 'start' }>): void {
-  if (rec) {
+  if (rec || shoot) {
     sendMsg({ type: 'recordingFailed', fileId: m.fileId, error: '這支手機已經在錄影', code: 'busy' });
     return;
   }
@@ -454,6 +462,121 @@ function onRecordingEnded(r: Rec, code: number | null, stderr: string): void {
   job.durationMs = durationMs;
   sendMsg({ type: 'recordingStopped', fileId: r.fileId, reason, durationMs, size });
   log(`停止錄影（${reason}），${(size / 1e6).toFixed(1)} MB`);
+}
+
+// ---------- 拍照（用 ffmpeg 產生測試畫面的 JPEG） ----------
+
+interface Shoot {
+  photoId: string;
+  timers: NodeJS.Timeout[];
+  taken: number;
+  width: number;
+  height: number;
+}
+
+interface PhotoJob {
+  photoId: string;
+  index: number;
+  file: string;
+  takenAt: number; // 電腦時間
+  last: boolean; // 這一組的最後一張，傳完時寫一行紀錄
+  retryAt?: number;
+}
+
+let shoot: Shoot | undefined;
+const photoJobs: PhotoJob[] = [];
+
+// 照片大小：不超過電腦要求的、也不超過這支手機能拍的最大 16:9；直拿時是直的
+function photoDims(maxWidth: number, maxHeight: number): [number, number] {
+  const [w, h] = SIZE[maxResolution].split('x').map(Number);
+  const width = Math.min(maxWidth, w);
+  const height = Math.min(maxHeight, h, Math.round((width * 9) / 16));
+  return portrait ? [height, width] : [width, height];
+}
+
+// 和電腦上一樣的檔名：單張是 fileName；連拍放在 fileName 資料夾裡，每張是 <資料夾>_001.jpg
+const photoFile = (m: Extract<ServerMessage, { type: 'photo' }>, i: number): string =>
+  m.mode === 'burst' ? path.join(home, m.fileName, `${m.fileName}_${String(i + 1).padStart(3, '0')}.jpg`) : path.join(home, m.fileName);
+
+function startPhoto(m: Extract<ServerMessage, { type: 'photo' }>): void {
+  if (rec || shoot) {
+    sendMsg({ type: 'photoFailed', photoId: m.photoId, code: 'busy' });
+    return;
+  }
+  const [width, height] = photoDims(m.width, m.height);
+  const s: Shoot = { photoId: m.photoId, timers: [], taken: 0, width, height };
+  shoot = s;
+  // 先把每一張都產生好（像相機的感光元件一直在出畫面），時間到了才算拍到。產生時不用 -re，不必照實際時間慢慢跑
+  fs.mkdirSync(path.dirname(photoFile(m, 0)), { recursive: true });
+  const fps = m.intervalMs ? 1000 / m.intervalMs : 1;
+  const output = m.mode === 'burst' ? ['-start_number', '1', path.join(home, m.fileName, `${m.fileName}_%03d.jpg`)] : ['-update', '1', photoFile(m, 0)];
+  const ready = new Promise<void>((resolve, reject) => {
+    const proc = spawn(
+      'ffmpeg',
+      ['-hide_banner', '-loglevel', 'error', ...testPattern(width, height, fps, false).filter((a) => a !== '-re'), '-frames:v', String(m.count), '-q:v', '3', '-y', ...output],
+      { stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    let stderr = '';
+    proc.stderr!.on('data', (d) => (stderr += d));
+    proc.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || `ffmpeg exit code ${code}`))));
+  });
+  const first = m.startAt + m.countdownSec * 1000;
+  const flash = m.flash && !args['no-flash'] ? '，每秒閃一下手電筒提醒' : '';
+  log(m.mode === 'burst' ? `倒數 ${m.countdownSec} 秒後連拍 ${m.count} 張（每 ${m.intervalMs / 1000} 秒）${flash}` : `倒數 ${m.countdownSec} 秒後拍照${flash}`);
+  for (let i = 0; i < m.count; i++) {
+    const at = first + i * m.intervalMs;
+    s.timers.push(
+      setTimeout(() => {
+        if (shoot !== s) return;
+        s.taken = i + 1;
+        const last = i === m.count - 1;
+        // 模擬手機回報的是感光元件的時間，所以就是預定的時間
+        ready.then(() => photoJobs.push({ photoId: m.photoId, index: i, file: photoFile(m, i), takenAt: at, last }), () => {});
+        if (last) finishPhoto(s);
+      }, Math.max(0, at - serverNow())),
+    );
+  }
+  ready.catch((e: Error) => {
+    if (shoot !== s) return;
+    for (const t of s.timers) clearTimeout(t);
+    shoot = undefined;
+    sendMsg({ type: 'photoFailed', photoId: m.photoId, code: 'captureFailed', detail: e.message });
+  });
+}
+
+function finishPhoto(s: Shoot): void {
+  for (const t of s.timers) clearTimeout(t);
+  if (shoot === s) shoot = undefined;
+  sendMsg({ type: 'photoDone', photoId: s.photoId, taken: s.taken, width: s.width, height: s.height, orientation });
+  log(`拍完了，${s.taken} 張（${s.width}×${s.height}）`);
+}
+
+// 還沒拍第一張就整組取消；連拍到一半就停在那裡，已經拍到的照樣傳
+function cancelPhoto(photoId: string): void {
+  const s = shoot;
+  if (!s || s.photoId !== photoId) return;
+  if (s.taken) return finishPhoto(s);
+  for (const t of s.timers) clearTimeout(t);
+  shoot = undefined;
+  sendMsg({ type: 'photoFailed', photoId, code: 'cancelled' });
+  log('倒數中取消拍照');
+}
+
+async function putPhoto(job: PhotoJob): Promise<void> {
+  if (offline()) throw new Error('模擬斷線中');
+  const data = await fs.promises.readFile(job.file);
+  const res = await fetch(`${creds.url}/api/photo-upload/${job.photoId}/${job.index}`, {
+    method: 'PUT',
+    headers: {
+      ...auth(),
+      'Content-Type': 'image/jpeg',
+      'X-Sha256': crypto.createHash('sha256').update(data).digest('hex'),
+      'X-Taken-At': String(Math.round(job.takenAt)),
+    },
+    body: data,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new UploadError(res.status, body);
 }
 
 // ---------- 上傳 ----------
@@ -551,6 +674,23 @@ async function step(job: Job): Promise<boolean> {
 
 async function uploadLoop(): Promise<void> {
   for (;;) {
+    for (const job of [...photoJobs]) {
+      if (job.retryAt && Date.now() < job.retryAt) continue;
+      try {
+        await putPhoto(job);
+        photoJobs.splice(photoJobs.indexOf(job), 1);
+        if (job.last) log(`照片已傳到電腦（${path.basename(job.file)}）`);
+      } catch (e) {
+        if (e instanceof UploadError && e.status === 404) {
+          // 電腦不認得這組照片（例如在電腦上被刪掉了）：不要再傳，照片留在手機上
+          photoJobs.splice(photoJobs.indexOf(job), 1);
+          log(`電腦不認得這組照片，${path.basename(job.file)} 留在手機上`);
+        } else {
+          job.retryAt = Date.now() + 3000;
+          log(`照片上傳暫停，3 秒後重試：${(e as Error).message}`);
+        }
+      }
+    }
     for (const job of [...jobs]) {
       if (job.retryAt && Date.now() < job.retryAt) continue;
       try {

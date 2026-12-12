@@ -10,7 +10,26 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { logEvent } from './events.ts';
 import { localReleaseApk } from './app-download.ts';
 import { fromDashboard, HttpError, isLoopback, readJson, sendFile, sendJson } from './http.ts';
-import { currentLang, joinList, LANG_SETTINGS, m, parseLang, PHONE_ERRORS, setDefaultLang, systemLang, withLang, type Lang, type LangSetting } from './i18n.ts';
+import { currentLang, joinList, LANG_SETTINGS, m, parseLang, PHONE_ERRORS, PHOTO_ERRORS, setDefaultLang, systemLang, withLang, type Lang, type LangSetting } from './i18n.ts';
+import {
+  BURST_INTERVALS,
+  BURST_MAX_SIZE,
+  BURST_SECONDS,
+  burstFileName,
+  burstFolderBase,
+  checkPhotoSettings,
+  firstShotAt,
+  looksLikeJpeg,
+  MAX_PHOTOS,
+  PHOTO_COUNTDOWNS,
+  PHOTO_MODES,
+  PHOTO_START_DELAY_MS,
+  photoPlan,
+  photoSize,
+  reportDeadline,
+  settledState,
+  singleBase,
+} from './photo.ts';
 import { ffmpegInstallCommand, moveToTrash, openTrash, openUrl, powershellArgs, psQuote, toolDirs } from './platform.ts';
 import type {
   CameraCapabilities,
@@ -40,6 +59,7 @@ import {
   TAKE_MINUTES,
   type Device,
   type FileEntry,
+  type PhotoEntry,
   type Project,
   type StorageInfo,
 } from './store.ts';
@@ -162,7 +182,7 @@ function cameraOf(c: Partial<CameraCapabilities> | undefined): CameraCapabilitie
     range[0] <= 0 && range[1] >= 0 && range[0] >= -24 && range[1] <= 24 ? [range[0], range[1]] : undefined;
   return { facePriority: c.facePriority === true, lockExposure: c.lockExposure === true,
     exposureRange, exposureStep: isNumber(c.exposureStep) && c.exposureStep > 0 ? c.exposureStep : undefined,
-    manualWhiteBalance: c.manualWhiteBalance === true };
+    manualWhiteBalance: c.manualWhiteBalance === true, flash: c.flash === true };
 }
 
 function controlsOf(value: unknown): CameraControls | undefined {
@@ -293,6 +313,35 @@ function onDeviceMessage(d: Device, l: Live, m: DeviceMessage): void {
         logEvent('rec.failed', { name: d.name, file: f.name, code: m.code, detail: m.detail ?? m.error }, 'warn');
       }
       break;
+    case 'photoDone': {
+      const e = photoOf(d, m.photoId);
+      if (!e) break;
+      if (isNumber(m.taken)) e.taken = Math.max(0, Math.min(e.count, Math.floor(m.taken)));
+      if (isNumber(m.width) && isNumber(m.height) && m.width > 0 && m.height > 0) {
+        e.width = m.width;
+        e.height = m.height;
+      }
+      if (m.orientation === 'portrait' || m.orientation === 'landscape') e.orientation = m.orientation;
+      settlePhoto(e);
+      save();
+      logEvent('photo.done', { name: d.name, photo: e.name, taken: e.taken, count: e.count, received: e.photos.length });
+      break;
+    }
+    case 'photoFailed': {
+      const e = photoOf(d, m.photoId);
+      if (!e || e.state === 'ready') break;
+      if (m.code === 'cancelled' && !e.photos.length) {
+        // 倒數中取消：什麼都沒拍，整組拿掉
+        db.photos = db.photos.filter((x) => x !== e);
+      } else {
+        e.state = 'failed';
+        const code = typeof m.code === 'string' && PHOTO_ERRORS.includes(m.code) ? m.code : 'captureFailed';
+        setPhotoError(e, `photoError.${code}`, { detail: typeof m.detail === 'string' ? m.detail.slice(0, 200) : '' });
+      }
+      save();
+      logEvent('photo.failed', { name: d.name, photo: e.name, code: m.code, detail: m.detail }, m.code === 'cancelled' ? 'info' : 'warn');
+      break;
+    }
   }
   changed();
 }
@@ -391,6 +440,7 @@ function startRecording(deviceIds?: string[], force = false): { skipped: string[
     const l = live.get(d.id);
     if (!l) skipped.push(m('rec.offline', { name: d.name }));
     else if (activeFile(d.id) || l.status.recordingFileId) skipped.push(m('rec.busy', { name: d.name }));
+    else if (activePhoto(d.id)) skipped.push(m('rec.photoBusy', { name: d.name }));
     else if (l.status.cameraReady === false) skipped.push(m('rec.cameraNotReady', { name: d.name }));
     else return true;
     return false;
@@ -539,6 +589,198 @@ function stopRecording(deviceIds?: string[]): { skipped: string[] } {
   return { skipped };
 }
 
+// ---------- 拍照 ----------
+
+// 正在倒數或拍攝（手機還沒回報拍完）的那一組
+const activePhoto = (deviceId: string): PhotoEntry | undefined => db.photos.find((e) => e.deviceId === deviceId && e.state === 'capturing');
+
+const photoOf = (d: Device, id: unknown): PhotoEntry | undefined =>
+  typeof id === 'string' ? db.photos.find((e) => e.id === id && e.deviceId === d.id) : undefined;
+
+// 一組照片在硬碟上的位置：單張是那個 JPEG，連拍是那個資料夾
+const photoRoot = (e: PhotoEntry): string => (e.mode === 'burst' ? e.dir : path.join(e.dir, e.name));
+
+function setPhotoError(e: PhotoEntry, code?: string, params?: Record<string, string>): void {
+  e.errorCode = code;
+  e.errorParams = params;
+}
+
+// 手機回報拍了幾張、電腦收到幾張，決定這一組的狀態（photo.ts 的 settledState）
+function settlePhoto(e: PhotoEntry): void {
+  const before = e.state;
+  e.state = settledState(e.state, e.taken, e.photos.length);
+  if (e.taken === 0) setPhotoError(e, 'photoError.noneTaken');
+  else if (e.state !== 'failed') setPhotoError(e);
+  if (e.state === 'ready' && before !== 'ready') logEvent('photo.ready', { name: deviceName(e.deviceId), photo: e.name, photos: e.photos.length });
+}
+
+// 連拍的資料夾名稱：已經有同名的檔案或資料夾就加 _2、_3
+function uniqueFolder(dir: string, name: string): string {
+  for (let i = 1; ; i++) {
+    const candidate = i === 1 ? name : `${name}_${i}`;
+    if (!nameTaken(dir, candidate)) return candidate;
+  }
+}
+
+// 拍照：單張或連拍照設定（db.settings 的 photoMode 等），每台手機在同一個電腦時間開始倒數、拍第一張。
+// 錄影中、正在拍照、相機沒開、App 太舊（沒有 photo 功能）的手機略過，回傳略過的原因。
+function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string } {
+  const project = currentProject();
+  if (!project) throw new HttpError(409, m('rec.needProject'), { needProject: true });
+  const skipped: string[] = [];
+  const targets = db.devices.filter((d) => {
+    if (deviceIds && !deviceIds.includes(d.id)) return false;
+    const l = live.get(d.id);
+    if (!l) skipped.push(m('rec.offline', { name: d.name }));
+    else if (!l.features.includes('photo')) skipped.push(m('photo.oldApp', { name: d.name }));
+    else if (activeFile(d.id) || l.status.recordingFileId) skipped.push(m('photo.recording', { name: d.name }));
+    else if (activePhoto(d.id)) skipped.push(m('photo.busy', { name: d.name }));
+    else if (l.status.cameraReady === false) skipped.push(m('rec.cameraNotReady', { name: d.name }));
+    else return true;
+    return false;
+  });
+  if (!targets.length) throw new HttpError(409, joinList(skipped) || m('rec.noPhones'));
+
+  const plan = photoPlan(db.settings);
+  const resolution = RESOLUTIONS.find((r) => r.id === db.settings.resolution) ?? RESOLUTIONS[0];
+  const size = photoSize(plan.mode, resolution);
+  const groupId = crypto.randomUUID();
+  const startAt = Date.now() + PHOTO_START_DELAY_MS;
+  const captureAt = firstShotAt(startAt, plan);
+  const created = targets.map((d) => {
+    const burst = plan.mode === 'burst';
+    const name = burst
+      ? uniqueFolder(project.dir, burstFolderBase(stamp(captureAt), fileSafe(d.name)))
+      : uniqueName(project.dir, `${singleBase(stamp(captureAt), fileSafe(d.name))}.jpg`);
+    const e: PhotoEntry = {
+      id: crypto.randomUUID(),
+      groupId,
+      projectId: project.id,
+      deviceId: d.id,
+      mode: plan.mode,
+      name,
+      dir: burst ? path.join(project.dir, name) : project.dir,
+      createdAt: Date.now(),
+      startAt,
+      captureAt,
+      count: plan.count,
+      intervalMs: plan.intervalMs,
+      photos: [],
+      state: 'capturing',
+    };
+    db.photos.push(e);
+    return { d, e };
+  });
+  // 先存檔再通知手機：電腦萬一當掉，重開後還認得這幾組，手機補傳才不會被拒絕
+  saveNow();
+  for (const { d, e } of created) {
+    send(d.id, { type: 'photo', photoId: e.id, groupId, mode: plan.mode, fileName: e.name, startAt, countdownSec: plan.countdownSec, count: plan.count, intervalMs: plan.intervalMs, flash: plan.flash, ...size });
+  }
+  logEvent('photo.start', { phones: targets.map((d) => d.name).join(','), mode: plan.mode, countdown: plan.countdownSec, count: plan.count, intervalMs: plan.intervalMs || undefined });
+  changed();
+  return { skipped, groupId };
+}
+
+// 取消還在倒數或連拍中的：手機還沒拍第一張就整組取消，連拍到一半就停在那裡（已經拍到的照樣傳）
+function cancelPhoto(): { cancelled: number } {
+  const targets = db.photos.filter((e) => e.state === 'capturing');
+  if (!targets.length) throw new HttpError(409, m('photo.nothingToCancel'));
+  for (const e of targets) {
+    if (send(e.deviceId, { type: 'photoCancel', photoId: e.id })) continue;
+    // 手機離線收不到：電腦這邊先當成取消
+    if (e.photos.length) {
+      e.state = 'failed';
+      setPhotoError(e, 'photoError.cancelled');
+    } else db.photos = db.photos.filter((x) => x !== e);
+  }
+  save();
+  changed();
+  logEvent('photo.cancel', { photos: targets.length });
+  return { cancelled: targets.length };
+}
+
+// 把照片移到垃圾桶：單張移那個 JPEG，連拍移整個資料夾。倒數、拍攝中的不能刪
+async function trashPhotos(ids: unknown): Promise<{ trashed: number }> {
+  if (!Array.isArray(ids) || !ids.length) throw new HttpError(400, m('files.noneSelected'));
+  const targets = [...new Set(ids)].map((id) => {
+    const e = db.photos.find((x) => x.id === id);
+    if (!e) throw new HttpError(404, m('photo.notFound'));
+    if (e.state === 'capturing') throw new HttpError(409, m('photos.busy', { name: e.name }));
+    return e;
+  });
+  const paths = targets.flatMap((e) => (e.mode === 'burst' ? [e.dir] : [photoRoot(e), `${photoRoot(e)}.part`])).filter((p) => fs.existsSync(p));
+  let error: unknown;
+  try {
+    await moveToTrash(paths);
+  } catch (e) {
+    error = e;
+  }
+  const gone = new Set(targets.filter((e) => !fs.existsSync(photoRoot(e))).map((e) => e.id));
+  db.photos = db.photos.filter((e) => !gone.has(e.id));
+  save();
+  changed();
+  if (gone.size < targets.length) {
+    const reason = error instanceof Error ? `${m('punct.colon')}${error.message}` : '';
+    throw new HttpError(500, m('photos.trashFailed', { count: targets.length - gone.size, trash: m('trash.name'), reason }));
+  }
+  return { trashed: gone.size };
+}
+
+const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
+
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, m('http.tooLarge'));
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+// 手機傳來一張照片：整張一次傳，核對 SHA-256 後先寫成 .part 再改名，傳到一半斷掉不會留下壞掉的 JPEG。
+// 同一張再傳一次（手機沒收到上次的回覆）照樣回成功。
+async function photoUpload(req: IncomingMessage, res: ServerResponse, id: string, indexText: string): Promise<void> {
+  const e = db.photos.find((x) => x.id === id);
+  if (!e) {
+    logEvent('photo.unknown', { photoId: id.slice(0, 8) }, 'warn');
+    throw new HttpError(404, m('photo.notFound'));
+  }
+  const d = db.devices.find((x) => x.id === e.deviceId);
+  if (!d || req.headers['x-device-token'] !== d.token) throw new HttpError(401, m('upload.auth'));
+  if (req.method !== 'PUT') throw new HttpError(405, m('http.unsupported'));
+  const index = Number(indexText);
+  if (!Number.isInteger(index) || index < 0 || index >= e.count) throw new HttpError(400, m('photo.badIndex'));
+  const body = await readBody(req, MAX_PHOTO_BYTES);
+  const hash = crypto.createHash('sha256').update(body).digest('hex');
+  if (hash !== String(req.headers['x-sha256'] ?? '').toLowerCase()) throw new HttpError(400, m('photo.hashMismatch'));
+  if (!looksLikeJpeg(body)) throw new HttpError(400, m('photo.notJpeg'));
+  const name = e.mode === 'burst' ? burstFileName(e.name, index) : e.name;
+  const file = path.join(e.dir, name);
+  if (!e.photos.some((p) => p.index === index) || !fs.existsSync(file)) {
+    // 連拍的資料夾第一張照片傳來時才建；專案資料夾不在（外接硬碟沒接上）時會失敗，手機稍後重傳
+    if (e.mode === 'burst' && !fs.existsSync(e.dir)) fs.mkdirSync(e.dir);
+    const part = `${file}.part`;
+    const fd = fs.openSync(part, 'w');
+    try {
+      fs.writeSync(fd, body);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(part, file);
+    const takenAt = Number(req.headers['x-taken-at']);
+    e.photos = [...e.photos.filter((p) => p.index !== index), { index, name, size: body.length, takenAt: Number.isFinite(takenAt) && takenAt > 0 ? takenAt : undefined }].sort(
+      (a, b) => a.index - b.index,
+    );
+    settlePhoto(e);
+    save();
+    changed();
+  }
+  sendJson(res, 200, { ok: true, received: e.photos.length });
+}
+
 // 檔名用的時間：20261020_143005
 function stamp(ms: number): string {
   const d = new Date(ms);
@@ -552,6 +794,7 @@ const fileSafe = (name: string): string => name.replace(/[/\\:*?"<>|\s\x00-\x1f]
 // 清單上、資料夾裡已經有這個檔名（傳輸中的 .part 也算）
 const nameTaken = (dir: string, name: string): boolean =>
   db.files.some((f) => f.dir === dir && f.name === name) ||
+  db.photos.some((e) => samePath(photoRoot(e), path.join(dir, name))) ||
   fs.existsSync(path.join(dir, name)) ||
   fs.existsSync(path.join(dir, name + '.part'));
 
@@ -826,7 +1069,11 @@ function snapshot() {
       };
     }),
     // 已經移除、但在這個專案裡還有影片的手機
-    removedDevices: db.removedDevices.filter((r) => db.files.some((f) => f.deviceId === r.id && f.projectId === db.settings.projectId)),
+    removedDevices: db.removedDevices.filter(
+      (r) =>
+        db.files.some((f) => f.deviceId === r.id && f.projectId === db.settings.projectId) ||
+        db.photos.some((e) => e.deviceId === r.id && e.projectId === db.settings.projectId),
+    ),
     // 只送目前專案的影片
     files: db.files
       .filter((f) => f.projectId === db.settings.projectId)
@@ -834,6 +1081,17 @@ function snapshot() {
         ...f,
         error: errorCode ? m(errorCode, errorParams) : f.error,
         receivedBytes: f.state === 'ready' ? f.size : receivedBytes(f),
+      })),
+    // 拍照的選項，和目前專案的照片（每一張只送編號和拍攝時間，控制台用 /photo/:id/:index 看）
+    photoOptions: { modes: PHOTO_MODES, countdowns: PHOTO_COUNTDOWNS, intervals: BURST_INTERVALS, seconds: BURST_SECONDS, maxPhotos: MAX_PHOTOS, burstMax: BURST_MAX_SIZE },
+    photos: db.photos
+      .filter((e) => e.projectId === db.settings.projectId)
+      .map(({ errorCode, errorParams, photos, ...e }) => ({
+        ...e,
+        error: errorCode ? m(errorCode, errorParams) : undefined,
+        received: photos.length,
+        size: photos.reduce((n, p) => n + p.size, 0),
+        shots: photos.map((p) => ({ index: p.index, takenAt: p.takenAt ?? null })),
       })),
   };
 }
@@ -1097,22 +1355,30 @@ async function trimTake(takeId: string, b: { fileId?: unknown; start?: unknown; 
 const deviceName = (id: string): string | undefined => (db.devices.find((d) => d.id === id) ?? db.removedDevices.find((d) => d.id === id))?.name;
 
 // 在 Finder／檔案總管打開目前的專案資料夾；有指定影片時，macOS 會直接選取那支影片
-function openFolder(fileId?: string): void {
+// fileId：在資料夾裡選取那支影片；photoId：單張選取那張照片、連拍打開那個資料夾；都沒有就打開專案資料夾
+function openFolder(fileId?: string, photoId?: string): void {
   let target: string;
+  let reveal = false;
   if (fileId) {
     const f = db.files.find((x) => x.id === fileId && x.state === 'ready');
     if (!f) throw new HttpError(404, m('file.notFound'));
     target = finalPath(f);
+    reveal = true;
+  } else if (photoId) {
+    const e = db.photos.find((x) => x.id === photoId);
+    if (!e) throw new HttpError(404, m('photo.notFound'));
+    target = photoRoot(e);
+    reveal = e.mode === 'single';
   } else {
     const p = currentProject();
     if (!p) throw new HttpError(409, m('project.none'));
     target = p.dir;
   }
   if (!fs.existsSync(target)) throw new HttpError(404, m('path.notFound', { path: target }));
-  const folder = fileId ? path.dirname(target) : target;
+  const folder = reveal ? path.dirname(target) : target;
   const [command, args] =
     process.platform === 'darwin'
-      ? ['open', fileId ? ['-R', target] : [target]]
+      ? ['open', reveal ? ['-R', target] : [target]]
       : process.platform === 'win32'
         ? ['explorer.exe', [folder]]
         : ['xdg-open', [folder]];
@@ -1137,6 +1403,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === 'POST' && p === '/api/pair') return pair(req, res);
   let match = /^\/api\/upload\/([\w-]+)(\/finish|\/verify)?$/.exec(p);
   if (match) return upload(req, res, match[1], match[2], url);
+  match = /^\/api\/photo-upload\/([\w-]+)\/(\d+)$/.exec(p);
+  if (match) return photoUpload(req, res, match[1], match[2]);
 
   // 其他都只允許執行伺服器的這台電腦本機，而且要是控制台自己的網頁送來的（http.ts 的 fromDashboard）
   if (!isLoopback(req)) throw new HttpError(403, m('http.localOnly'));
@@ -1163,6 +1431,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (!f || f.state !== 'ready') throw new HttpError(404, m('file.notReady'));
       return sendFile(req, res, finalPath(f), 'video/mp4');
     }
+    match = /^\/photo\/([\w-]+)\/(\d+)$/.exec(p);
+    if (match) {
+      const e = db.photos.find((x) => x.id === match![1]);
+      const shot = e?.photos.find((x) => x.index === Number(match![2]));
+      if (!e || !shot) throw new HttpError(404, m('photo.notFound'));
+      return sendFile(req, res, path.join(e.dir, shot.name), 'image/jpeg');
+    }
   }
 
   if (method === 'POST') {
@@ -1174,6 +1449,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const b = await readJson<{ deviceIds?: string[] }>(req);
       return sendJson(res, 200, stopRecording(b.deviceIds));
     }
+    if (p === '/api/photo/start') {
+      const b = await readJson<{ deviceIds?: string[] }>(req);
+      return sendJson(res, 200, startPhoto(Array.isArray(b.deviceIds) ? b.deviceIds : undefined));
+    }
+    if (p === '/api/photo/cancel') return sendJson(res, 200, cancelPhoto());
+    if (p === '/api/photos/trash') {
+      const b = await readJson<{ photoIds?: unknown }>(req);
+      return sendJson(res, 200, await trashPhotos(b.photoIds));
+    }
     if (p === '/api/choose-folder') return sendJson(res, 200, await chooseFolder());
     // 設定裡選了別的資料夾、還沒儲存時，先查那裡剩多少空間、能不能用
     if (p === '/api/folder-info') {
@@ -1182,8 +1466,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     if (p === '/api/ffmpeg/check') return sendJson(res, 200, { ffmpeg: await checkFfmpeg() });
     if (p === '/api/open-folder') {
-      const b = await readJson<{ fileId?: string }>(req);
-      openFolder(b.fileId);
+      const b = await readJson<{ fileId?: string; photoId?: string }>(req);
+      openFolder(b.fileId, b.photoId);
       return sendJson(res, 200, { ok: true });
     }
     if (p === '/api/open-trash') {
@@ -1221,6 +1505,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         sounds?: boolean;
         language?: LangSetting;
       }>(req);
+      // 拍照設定（倒數、單張或連拍、連拍間隔和秒數、閃光提醒）先整組檢查，有一項不對就都不改
+      const photo = checkPhotoSettings(b as Record<string, unknown>);
+      if (photo.error) throw new HttpError(400, m(photo.error.key, photo.error.params));
+      Object.assign(db.settings, photo.patch);
       if (b.resolution !== undefined) {
         if (!RESOLUTIONS.some((r) => r.id === b.resolution)) throw new HttpError(400, m('settings.badResolution'));
         if (isRecording()) throw new HttpError(409, m('settings.resolutionWhileRecording'));
@@ -1276,6 +1564,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (active) {
         active.state = 'failed';
         setError(active, 'fileError.removed');
+      }
+      for (const e of db.photos) {
+        if (e.deviceId !== d.id || (e.state !== 'capturing' && e.state !== 'uploading')) continue;
+        e.state = 'failed';
+        setPhotoError(e, 'photoError.removed');
       }
       if (l) {
         sendTo(l.ws, { type: 'error', code: 'unpaired', message: m('device.removedByComputer', {}, l.lang) });
@@ -1475,7 +1768,8 @@ let tick = 0;
 // 上一層資料夾也不見時（例如外接硬碟沒接上）先保留，接回來就會恢復。
 // 還在錄影或傳輸的專案也先保留（例如資料夾只是被改名），控制台會提醒找不到資料夾。
 function pruneMissing(): boolean {
-  const before = db.projects.length + db.files.length;
+  const photoCount = () => db.photos.reduce((n, e) => n + 1 + e.photos.length, 0);
+  const before = db.projects.length + db.files.length + photoCount();
   const busy = (id: string) => db.files.some((f) => f.projectId === id && f.state !== 'ready' && f.state !== 'failed');
   const gone = new Set(
     db.projects.filter((p) => fs.existsSync(path.dirname(p.dir)) && !fs.existsSync(p.dir) && !busy(p.id)).map((p) => p.id),
@@ -1483,10 +1777,19 @@ function pruneMissing(): boolean {
   if (gone.size) {
     db.projects = db.projects.filter((p) => !gone.has(p.id));
     db.files = db.files.filter((f) => !gone.has(f.projectId));
+    db.photos = db.photos.filter((e) => !gone.has(e.projectId));
     if (db.settings.projectId && gone.has(db.settings.projectId)) db.settings.projectId = null;
   }
   db.files = db.files.filter((f) => f.state !== 'ready' || !fs.existsSync(f.dir) || fs.existsSync(finalPath(f)));
-  return db.projects.length + db.files.length !== before;
+  // 照片：被刪掉的那幾張從清單拿掉，一張都不剩的（例如整個連拍資料夾被刪了）整組拿掉。
+  // 專案資料夾不在時（外接硬碟沒接上）先保留；還在拍的、還在傳的不動
+  for (const e of db.photos) {
+    if (e.state === 'capturing' || e.state === 'uploading') continue;
+    if (!fs.existsSync(e.mode === 'burst' ? path.dirname(e.dir) : e.dir)) continue;
+    e.photos = e.photos.filter((p) => fs.existsSync(path.join(e.dir, p.name)));
+  }
+  db.photos = db.photos.filter((e) => e.photos.length || e.state !== 'ready');
+  return db.projects.length + db.files.length + photoCount() !== before;
 }
 
 setInterval(() => {
@@ -1512,6 +1815,15 @@ setInterval(() => {
       logEvent('rec.lost', { name: deviceName(f.deviceId), file: f.name }, 'warn');
       changed();
     }
+  }
+  // 拍完一分鐘還沒回報（例如手機斷線了）就不再等；手機連回來回報、補傳照片時會恢復
+  for (const e of db.photos) {
+    if (e.state !== 'capturing' || now < reportDeadline(e.captureAt, e.count, e.intervalMs)) continue;
+    e.state = 'failed';
+    setPhotoError(e, 'photoError.noResponse');
+    save();
+    logEvent('photo.noResponse', { name: deviceName(e.deviceId), photo: e.name, received: e.photos.length }, 'warn');
+    changed();
   }
   for (const id of [...stopSentAt.keys()]) if (!db.files.some((f) => f.id === id && f.state === 'recording')) stopSentAt.delete(id);
   for (const id of [...pendingStop]) if (!db.files.some((f) => f.id === id && (f.state === 'starting' || f.state === 'recording'))) pendingStop.delete(id);
@@ -1576,6 +1888,8 @@ process.on('unhandledRejection', (e) => logEvent('crash.prevented', { error: (e 
 // 不然手機連回來時電腦不認得它；有傳到一半的檔案的也留著，讓使用者看得到、刪得掉。
 const MAY_RESUME = ['fileError.lost', 'fileError.noStart', 'fileError.removed'];
 db.files = db.files.filter((f) => f.state !== 'failed' || MAY_RESUME.includes(f.errorCode ?? '') || fs.existsSync(partPath(f)));
+// 照片也一樣：一張都沒傳到的失敗紀錄清掉，手機之後可能補傳的（沒回報、被移除）留著
+db.photos = db.photos.filter((e) => e.state !== 'failed' || e.photos.length || ['photoError.noResponse', 'photoError.removed'].includes(e.errorCode ?? ''));
 if (!currentProject()) db.settings.projectId = null;
 pruneMissing();
 saveNow();
