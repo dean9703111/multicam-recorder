@@ -94,6 +94,7 @@ const VENDOR_FILE = path.join(NODE_MODULES, 'htm/preact/standalone.module.js');
 const STATIC: Record<string, string> = {
   'index.html': 'text/html; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
+  'capture.js': 'text/javascript; charset=utf-8',
   'color-match.js': 'text/javascript; charset=utf-8',
   'i18n.js': 'text/javascript; charset=utf-8',
   'style.css': 'text/css; charset=utf-8',

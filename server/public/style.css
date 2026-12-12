@@ -358,6 +358,28 @@ kbd {
   background: var(--panel-hi);
 }
 
+/* 頂列右邊的配對、設定、語言：寬螢幕寫字，筆電寬度只留圖示（滑過去看得到名稱） */
+.btn-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-icon,
+.tool-short {
+  display: none;
+}
+
+.tool-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .btn-small {
   height: 30px;
   padding: 0 11px;
@@ -2247,13 +2269,58 @@ kbd {
   }
 }
 
-/* 頂列在筆電寬度也排成一列：縮小間距。最寬的情況是英文、專案名稱很長、兩個人像設定都開著、錄影中 */
+/* 頂列在 1280 以上的寬度都排成一列，拍照中、錄影中也不換行（換行會讓下面的監看區整個往下跳）。
+   最寬的情況是專案名稱很長、兩個人像設定都開著、閃光提醒開著、英文、錄影中（tools/ui.test.mjs 用這個情況量）。
+   放不下時依序收：
+   1. 右邊的配對、設定、語言只留圖示（滑過去看得到名稱），專案名稱最多 140px（滑過去看得到全名）
+   2. 按鈕上的快捷鍵小框（滑過按鈕看得到）
+   3. 縮小間距，左上角的標誌（分頁標題還看得到名稱）
+   4. 再縮一次間距，「連線 2/2 台」（每台手機上還看得到有沒有連上，斷線也會在頂列下方提醒） */
+@media (max-width: 1799px) {
+  .btn-tool {
+    width: 36px;
+    padding: 0;
+  }
+  .btn-tool .tool-label {
+    display: none;
+  }
+  .btn-tool .tool-icon,
+  .btn-tool .tool-short {
+    display: block;
+  }
+  .project-picker {
+    max-width: 140px;
+  }
+}
+
+@media (max-width: 1599px) {
+  .transport kbd {
+    display: none;
+  }
+}
+
 @media (max-width: 1499px) {
   .topbar {
     column-gap: 18px;
   }
   .readouts {
     gap: 16px;
+    margin-left: auto; /* 標誌收起來後，其他東西還是靠右 */
+  }
+  .brand {
+    display: none;
+  }
+}
+
+@media (max-width: 1365px) {
+  .topbar {
+    column-gap: 14px;
+  }
+  .readouts {
+    gap: 12px;
+  }
+  .phones-readout {
+    display: none;
   }
 }
 
@@ -2374,12 +2441,65 @@ kbd {
   box-shadow: none;
 }
 
-.photo-readout b {
+/* 拍照中：拍照鈕換成同樣大小的取消鈕（框線、不填色），旁邊的設定下面顯示進度 */
+.btn-photo.cancel {
+  border-color: var(--cyan);
+  background: transparent;
   color: var(--cyan);
+  box-shadow: none;
 }
 
-.btn-cancel-photo {
-  height: 46px;
+.btn-photo.cancel:not(:disabled):hover {
+  background: rgba(89, 194, 255, 0.1);
+}
+
+.btn-photo .cross {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+
+/* 拍照、取消兩組內容（圖示、字、快捷鍵）疊在一起置中，看不到的那組還是佔著位置，按鈕寬度才不會變 */
+.btn-photo .swap {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.btn-photo .swap > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-photo .swap > .off {
+  visibility: hidden;
+}
+
+.btn-photo .cross::before,
+.btn-photo .cross::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: -1px;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.btn-photo .cross::after {
+  transform: rotate(-45deg);
+}
+
+.photo-status {
+  color: var(--text);
+}
+
+.photo-status b {
+  font-weight: 600;
+  color: var(--cyan);
 }
 
 /* 監看區上的倒數：大數字每秒換一次，連拍時每一張閃一下白光 */
@@ -2479,9 +2599,28 @@ kbd {
   white-space: nowrap;
 }
 
-.photo-step .btn-link {
-  padding: 0 4px;
-  font-size: 16px;
+/* 連拍的上一張、下一張：至少 28×28 才好點 */
+.photo-step .step-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-hi);
+  border-radius: 3px;
+  background: var(--panel-hi);
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.photo-step .step-btn:hover:not([aria-disabled='true']) {
+  border-color: var(--muted);
+}
+
+.photo-step .step-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .photo-scrub {

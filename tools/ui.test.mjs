@@ -1,0 +1,426 @@
+// 控制台畫面測試：開一個伺服器和兩支模擬手機（一支橫拿、一支直拿），用無頭 Chrome 實際操作控制台，
+// 檢查拍照相關的操作，和頂列在筆電寬度的排版。CI 在 Windows、macOS、Linux 上都會跑。
+// 要有 ffmpeg（模擬手機錄影、拍照用）和 Chrome（Edge、Chromium 也可以；CHROME_PATH 可以指定）。
+// 找不到瀏覽器時，在自己的電腦上跳過，在 CI（有環境變數 CI）上算失敗。測試資料放在暫存資料夾，跑完就清掉。
+//
+// 用法：npm run test:ui
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import WebSocket from 'ws';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const PORT = 19000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const PHONES = [
+  { model: 'UI Landscape', orientation: 'landscape' },
+  { model: 'UI Portrait', orientation: 'portrait' },
+];
+// 頂列排成一列時大約 108px 高，換成兩列就超過 150px
+const ONE_ROW = 130;
+// 筆電到桌機常見的視窗寬度（1536 是 1920 螢幕開 125% 縮放）；1280 以下（例如 1024）放不下，本來就會排成兩列
+const WIDTHS = [1280, 1366, 1440, 1536, 1600, 1680, 1800, 1920];
+// 比這個窄時，右邊的配對、設定、語言只留圖示（和 style.css 的 @media 一致）
+const ICON_TOOLS_BELOW = 1800;
+// 頂列最寬的情況：專案名稱很長、兩個人像設定和閃光提醒都開著（再加上英文、錄影中，在測試裡切換）
+const LONG_PROJECT = '2026 年度品牌形象影片拍攝計畫 第二部 客戶訪談';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const logs = [];
+const children = [];
+const pageErrors = [];
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'multicam-ui-'));
+
+function findBrowser() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const programFiles = process.env.PROGRAMFILES ?? 'C:\\Program Files';
+  const programFilesX86 = process.env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)';
+  const candidates = {
+    win32: [
+      path.join(programFiles, 'Google/Chrome/Application/chrome.exe'),
+      path.join(programFilesX86, 'Google/Chrome/Application/chrome.exe'),
+      path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/Application/chrome.exe'),
+      path.join(programFilesX86, 'Microsoft/Edge/Application/msedge.exe'),
+      path.join(programFiles, 'Microsoft/Edge/Application/msedge.exe'),
+    ],
+    darwin: [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    ],
+  }[process.platform];
+  if (candidates) return candidates.find((p) => fs.existsSync(p));
+  for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge']) {
+    try {
+      return execFileSync('which', [name], { encoding: 'utf8' }).trim() || undefined;
+    } catch {
+      // 沒有這一個，找下一個
+    }
+  }
+}
+
+const browser = findBrowser();
+const skip = !browser && !process.env.CI && '找不到 Chrome（可以用 CHROME_PATH 指定），跳過畫面測試';
+const uiTest = (name, fn) => test(name, { skip, timeout: 180_000 }, fn);
+
+// ---------- 小工具 ----------
+
+async function waitFor(what, fn, timeoutMs = 20_000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`等不到：${what}\n最近的紀錄：\n${logs.slice(-15).join('\n')}`);
+    await sleep(100);
+  }
+}
+
+function start(name, args, env = {}) {
+  const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const keep = (chunk) => {
+    for (const line of String(chunk).split('\n')) if (line.trim()) logs.push(`[${name}] ${line}`);
+    logs.splice(0, Math.max(0, logs.length - 200));
+  };
+  child.stdout.on('data', keep);
+  child.stderr.on('data', keep);
+  children.push(child);
+  return child;
+}
+
+async function api(method, urlPath, body) {
+  const res = await fetch(BASE + urlPath, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  assert.equal(res.status, 200, `${method} ${urlPath} 應該成功：${JSON.stringify(data)}`);
+  return data;
+}
+const settings = (patch) => api('POST', '/api/settings', patch);
+const serverState = () => api('GET', '/api/state');
+
+// ---------- Chrome（DevTools Protocol） ----------
+
+let ws;
+let nextId = 0;
+const pending = new Map();
+
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject, method });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function openBrowser() {
+  const profile = path.join(tmp, 'chrome');
+  const args = [
+    '--headless=new',
+    `--user-data-dir=${profile}`,
+    '--remote-debugging-port=0',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--mute-audio',
+    'about:blank',
+  ];
+  // GitHub 的 Ubuntu 不讓 Chrome 開沙箱；這裡只開本機的控制台
+  if (process.platform === 'linux' && process.env.CI) args.unshift('--no-sandbox');
+  const chrome = spawn(browser, args, { stdio: 'ignore' });
+  children.push(chrome);
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  const port = await waitFor('Chrome 開好', () => fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').split('\n')[0].trim());
+  const target = await waitFor('Chrome 的分頁', async () => {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json().catch(() => []);
+    return list.find((t) => t.type === 'page');
+  });
+  ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
+  await new Promise((resolve, reject) => {
+    ws.once('open', resolve);
+    ws.once('error', reject);
+  });
+  ws.on('message', (raw) => {
+    const m = JSON.parse(String(raw));
+    if (m.method === 'Runtime.exceptionThrown') pageErrors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    const p = m.id && pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.error) p.reject(new Error(`${p.method}：${m.error.message}`));
+    else p.resolve(m.result);
+  });
+  await send('Runtime.enable');
+  await send('Page.enable');
+}
+
+async function evaluate(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`頁面上的程式出錯：${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+  return r.result.value;
+}
+const waitForPage = (what, expression, timeoutMs) => waitFor(what, () => evaluate(expression), timeoutMs);
+
+async function resize(width, height = 900) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))');
+}
+
+// 用滑鼠點：和真的人一樣，按鈕會拿到焦點，灰掉的按鈕點了沒反應
+async function click(selector) {
+  const box = await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  assert.ok(box, `畫面上找不到 ${selector}`);
+  for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+}
+
+const KEYS = { p: [80, 'KeyP'], r: [82, 'KeyR'], Escape: [27, 'Escape'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], Home: [36, 'Home'], End: [35, 'End'] };
+async function press(key) {
+  const [keyCode, code] = KEYS[key];
+  const text = key.length === 1 ? key : undefined;
+  await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, text, windowsVirtualKeyCode: keyCode });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
+}
+
+// 頂列：高度、有沒有超出去，和幾個按鈕的位置大小
+const topbar = () =>
+  evaluate(`(() => {
+    const bar = document.querySelector('.topbar');
+    const box = (s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), shown: r.width > 0 && r.height > 0 };
+    };
+    return {
+      height: Math.round(bar.getBoundingClientRect().height),
+      overflow: bar.scrollWidth > bar.clientWidth + 1,
+      rec: box('.btn-rec'),
+      photo: box('.btn-photo'),
+      toolLabel: box('.tools .tool-label'),
+      toolIcon: box('.tools .tool-icon'),
+      toolNames: [...document.querySelectorAll('.tools button')].map((b) => b.getAttribute('aria-label')),
+    };
+  })()`);
+
+const toast = () => evaluate(`(() => { const t = document.querySelector('.toast'); return t ? { kind: t.className, text: t.textContent.trim() } : null; })()`);
+const noCapturing = async () => !(await serverState()).photos.some((e) => e.state === 'capturing');
+const noRecording = async () => !(await serverState()).files.some((f) => ['starting', 'recording', 'finishing'].includes(f.state));
+async function useLanguage(lang) {
+  await settings({ language: lang });
+  await waitForPage(`控制台換成 ${lang}`, `document.documentElement.lang.startsWith(${JSON.stringify(lang === 'en' ? 'en' : 'zh')}) && !!document.querySelector('.btn-rec, .rec-readout')`);
+}
+
+// ---------- 開伺服器、手機、瀏覽器 ----------
+
+before(async () => {
+  if (skip) return;
+  assert.ok(browser, '在 CI 上找不到 Chrome，畫面測試沒辦法跑');
+  const dataDir = path.join(tmp, 'data');
+  start('server', ['server/server.ts'], { PORT: String(PORT), RECORDER_DATA_DIR: dataDir });
+  await waitFor('伺服器開好', () => fetch(`${BASE}/api/state`).then((r) => r.ok).catch(() => false));
+  const recDir = path.join(tmp, '錄影'); // 中文路徑：Windows 上也要能用
+  fs.mkdirSync(recDir);
+  await settings({ storageDir: recDir, resolution: '720p', language: 'zh-TW', photoMode: 'single', photoCountdown: 3, photoFlash: true, facePriority: true, lockExposure: true });
+  await api('POST', '/api/projects', { name: LONG_PROJECT });
+  PHONES.forEach((p, i) =>
+    start(`phone-${i + 1}`, ['tools/fake-phone.ts', '--model', p.model, '--orientation', p.orientation, '--server', BASE, '--encoder', 'libx264'], { RECORDER_DATA_DIR: dataDir }),
+  );
+  await waitFor('兩支手機連上、相機開著', async () => (await serverState()).devices.filter((d) => d.online && d.status.cameraReady).length === 2, 60_000);
+  await openBrowser();
+  await resize(1440);
+  await send('Page.navigate', { url: BASE });
+  await waitForPage(
+    '控制台顯示兩台手機、最寬的頂列內容',
+    `document.querySelectorAll('.bay').length === 2 && !!document.querySelector('.btn-photo:not(:disabled)') &&
+     document.querySelector('.project-picker')?.title === ${JSON.stringify(LONG_PROJECT)} && document.querySelectorAll('.spec-picker .picker-tag').length === 2`,
+    30_000,
+  );
+});
+
+after(async () => {
+  ws?.close();
+  for (const c of children) c.kill();
+  await sleep(1000);
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+});
+
+// ---------- 測試 ----------
+
+// 每個測試開始前回到閒置：沒有在拍照、錄影，選單關著（前一個測試失敗時，留下的狀態才不會拖累下一個）
+async function reset() {
+  const s = await serverState();
+  if (s.photos.some((e) => e.state === 'capturing')) await api('POST', '/api/photo/cancel');
+  if (s.files.some((f) => f.state === 'starting' || f.state === 'recording')) await api('POST', '/api/record/stop', {});
+  await waitFor('手機都閒下來', async () => (await noCapturing()) && (await noRecording()), 60_000);
+  if (await evaluate(`!!document.querySelector('.menu')`)) await press('Escape');
+  await waitForPage('控制台閒下來', `!document.querySelector('.btn-photo.cancel, .rec-readout, .menu') && !!document.querySelector('.btn-rec:not(:disabled)')`);
+}
+
+uiTest('top bar stays on one row from 1280 to 1920 wide, in Chinese and English', async () => {
+  await reset();
+  for (const lang of ['zh-TW', 'en']) {
+    await useLanguage(lang);
+    for (const width of WIDTHS) {
+      await resize(width);
+      const bar = await topbar();
+      const at = `${lang} ${width}px`;
+      assert.ok(bar.height < ONE_ROW, `${at}：頂列應該排成一列，結果高 ${bar.height}px`);
+      assert.ok(!bar.overflow, `${at}：頂列不應該超出視窗`);
+      assert.ok(bar.rec?.shown && bar.photo?.shown, `${at}：開始錄影和拍照鈕都要看得到`);
+      // 窄的時候右邊三個工具只留圖示，名稱還是讀得到（螢幕報讀、滑過去的提示）
+      if (width < ICON_TOOLS_BELOW) assert.ok(bar.toolIcon?.shown && !bar.toolLabel?.shown, `${at}：配對、設定應該只留圖示`);
+      else assert.ok(bar.toolLabel?.shown && !bar.toolIcon?.shown, `${at}：配對、設定應該寫字`);
+      assert.ok(bar.toolNames.every(Boolean), `${at}：每個工具按鈕都要有名稱`);
+    }
+  }
+  await useLanguage('zh-TW');
+  await resize(1440);
+});
+
+uiTest('top bar does not move or wrap while taking photos or recording', async () => {
+  for (const lang of ['zh-TW', 'en']) {
+    await reset();
+    await useLanguage(lang);
+    await settings({ photoMode: 'single', photoCountdown: 10 });
+    await waitForPage('設定換成倒數 10 秒', `document.querySelector('.photo-picker').textContent.includes('10')`);
+    const idle = {};
+    for (const width of WIDTHS) {
+      await resize(width);
+      idle[width] = await topbar();
+    }
+
+    // 拍照中：拍照鈕原地變成一樣大的取消鈕，頂列不換行、其他東西也不動
+    await click('.btn-photo');
+    await waitForPage('拍照鈕換成取消鈕', `!!document.querySelector('.btn-photo.cancel')`);
+    for (const width of WIDTHS) {
+      await resize(width);
+      const bar = await topbar();
+      const at = `${lang} ${width}px 拍照中`;
+      assert.ok(bar.height < ONE_ROW, `${at}：頂列應該還是一列，結果高 ${bar.height}px`);
+      assert.deepEqual(bar.photo, idle[width].photo, `${at}：取消鈕應該和拍照鈕同一個位置、一樣大`);
+      assert.deepEqual(bar.rec, idle[width].rec, `${at}：開始錄影鈕不應該移動`);
+    }
+    await reset();
+
+    // 錄影中：開始鈕換成 REC，每台都在錄、拍不了照時拍照鈕也收起來，頂列不換行
+    await click('.btn-rec');
+    await waitForPage('開始錄影', `!!document.querySelector('.rec-readout')`, 30_000);
+    for (const width of WIDTHS) {
+      await resize(width);
+      const bar = await topbar();
+      const at = `${lang} ${width}px 錄影中`;
+      assert.ok(bar.height < ONE_ROW, `${at}：頂列應該還是一列，結果高 ${bar.height}px`);
+      assert.equal(bar.photo, null, `${at}：每台都在錄影時，拍照鈕應該收起來`);
+    }
+  }
+  await reset();
+  await useLanguage('zh-TW');
+  await resize(1440);
+});
+
+uiTest('while every phone is recording, P says why in one warning and the note under Photo explains it', async () => {
+  await reset();
+  await click('.btn-rec');
+  await waitForPage('開始錄影', `!!document.querySelector('.rec-readout')`, 30_000);
+  const note = await evaluate(`document.querySelector('.photo-picker').parentElement.querySelector('.readout-note').textContent.trim()`);
+  assert.equal(note, '停止錄影後才能拍照');
+  await press('p');
+  await waitFor('按 P 的提醒', async () => (await toast())?.text === '正在錄影，停止後才能拍照');
+  assert.match((await toast()).kind, /\bwarn\b/, '應該是一般提醒，不是紅色的錯誤');
+  await click('.btn-stop');
+  await waitFor('錄完、傳完', noRecording, 60_000);
+});
+
+uiTest('taking a photo: monitors go live, Record greys out, P and R explain why, Esc cancels', async () => {
+  await reset();
+  // 錄完的影片傳完後會自動放上來播放（上一個測試剛錄完）
+  await waitForPage('監看區自動播放剛錄好的影片', `document.querySelectorAll('.bay .monitor video').length === 2`, 60_000);
+  await settings({ photoMode: 'single', photoCountdown: 10 });
+  await click('.btn-photo');
+
+  // 倒數時監看區切回即時畫面，才看得到現在拍到什麼
+  await waitForPage(
+    '監看區切回即時畫面並顯示倒數',
+    `document.querySelectorAll('.bay .monitor video').length === 0 &&
+     document.querySelectorAll('.bay .monitor img.live').length === 2 &&
+     document.querySelectorAll('.bay .photo-overlay').length === 2`,
+  );
+  // 開始錄影灰掉，進度寫在拍照設定下面
+  assert.equal(await evaluate(`document.querySelector('.btn-rec').disabled`), true, '拍照中開始錄影應該灰掉');
+  assert.match(await evaluate(`document.querySelector('.photo-status')?.textContent ?? ''`), /秒後拍照|準備拍照/);
+  // 按 P、R：一則一般提醒說原因，不是每台一則紅色錯誤，也不影響正在拍的
+  await press('p');
+  await waitFor('按 P 的提醒', async () => (await toast())?.text === '正在拍照，拍完才能再拍；要取消請按 Esc');
+  assert.match((await toast()).kind, /\bwarn\b/);
+  await press('r');
+  await waitFor('按 R 的提醒', async () => (await toast())?.text === '正在拍照，拍完才能開始錄影');
+  assert.match((await toast()).kind, /\bwarn\b/);
+  assert.ok(!(await noCapturing()), '按 P、R 不應該影響正在拍的照片');
+  // Esc 取消，拍照鈕、開始錄影回來
+  await press('Escape');
+  await waitFor('Esc 取消拍照', noCapturing);
+  await waitForPage('拍照鈕回來、開始錄影可以按', `!!document.querySelector('.btn-photo:not(.cancel):not(:disabled)') && !document.querySelector('.btn-rec').disabled`);
+});
+
+uiTest('the flash cue tag is hidden when no countdown is set, and the switch says why', async () => {
+  await reset();
+  const tag = `!!document.querySelector('.photo-picker .picker-tag')`;
+  await settings({ photoMode: 'single', photoFlash: true, photoCountdown: 0 });
+  await waitForPage('不倒數時沒有閃光提醒標籤', `!${tag}`);
+  await click('.photo-picker');
+  await waitForPage('拍照選單打開', `!!document.querySelector('.spec-menu [role=switch]')`);
+  const sw = () => evaluate(`(() => { const s = document.querySelector('.spec-menu [role=switch]'); return { disabled: s.disabled, text: s.textContent.trim() }; })()`);
+  assert.equal((await sw()).disabled, true, '不倒數時閃手電筒的開關應該灰掉');
+  assert.match((await sw()).text, /要選了倒數才會閃/);
+  await settings({ photoCountdown: 3 });
+  await waitForPage('倒數時有閃光提醒標籤', tag);
+  assert.equal((await sw()).disabled, false);
+  await press('Escape');
+  await waitForPage('選單關掉', `!document.querySelector('.spec-menu [role=switch]')`);
+});
+
+uiTest('burst viewer: previous and next are at least 28×28, and arrow keys, Home and End step through the photos', async () => {
+  await reset();
+  await settings({ photoMode: 'burst', burstIntervalMs: 100, burstSeconds: 1, photoCountdown: 0 });
+  await click('.btn-photo');
+  await waitFor('連拍拍完、傳完', async () => {
+    const s = await serverState();
+    const last = s.photos.at(-1);
+    return last?.mode === 'burst' && s.photos.filter((e) => e.groupId === last.groupId).every((e) => e.state === 'ready');
+  }, 60_000);
+  // 每台清單最上面就是剛拍的連拍；等控制台也顯示傳完，張數才是最後的
+  await waitForPage(
+    '控制台顯示連拍傳完',
+    `[...document.querySelectorAll('.bay')].every((b) => b.querySelector('.clips > li:first-child.photo-item .chip.ready'))`,
+  );
+  await click('.bay .photo-item .clip-open');
+  await waitForPage('看連拍照片', `document.querySelectorAll('.photo-caption .step-btn').length === 2`);
+  const sizes = await evaluate(`[...document.querySelectorAll('.photo-caption .step-btn')].map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; })`);
+  for (const [w, h] of sizes) assert.ok(w >= 28 && h >= 28, `上一張、下一張應該至少 28×28，結果 ${w}×${h}`);
+
+  const position = () => evaluate(`document.querySelector('.photo-step').textContent.replace(/\\s+/g, '')`);
+  const total = Number((await position()).match(/\/(\d+)/)[1]);
+  assert.ok(total >= 3, `連拍應該至少 3 張，結果 ${total}`);
+  await click('.photo-caption .step-btn:last-of-type');
+  await waitFor('按下一張', async () => (await position()) === `‹第2/${total}張›`);
+  await press('ArrowRight');
+  await waitFor('→ 換到第 3 張', async () => (await position()) === `‹第3/${total}張›`);
+  await press('End');
+  await waitFor('End 跳到最後一張', async () => (await position()) === `‹第${total}/${total}張›`);
+  await press('ArrowRight');
+  await sleep(300);
+  assert.equal(await position(), `‹第${total}/${total}張›`, '最後一張再按 → 不換');
+  assert.equal(await evaluate(`!!document.activeElement?.closest('.photo-caption')`), true, '到最後一張時焦點不應該跑掉');
+  await press('Home');
+  await waitFor('Home 跳回第一張', async () => (await position()) === `‹第1/${total}張›`);
+  assert.equal(await evaluate(`document.querySelector('.photo-caption .step-btn').getAttribute('aria-disabled')`), 'true', '第一張時上一張要標成按不了');
+});
+
+uiTest('the dashboard had no script errors', () => {
+  assert.deepEqual(pageErrors, []);
+});

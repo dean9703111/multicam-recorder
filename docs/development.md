@@ -31,6 +31,7 @@
 - App（[`CameraRecorder.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/CameraRecorder.kt)）拍照時把 session 換成「預覽＋JPEG」，拍完換回錄影用的 session，所以平常錄影的設定完全不受影響。單張用 `TEMPLATE_STILL_CAPTURE`，連拍用 `TEMPLATE_RECORD` 和最大 1080p，才跟得上每秒 10 張；前面還有 3 張沒拍好就跳過這一張，存好的照片一定從 0 連續編號。
 - 手電筒用 `FLASH_MODE_TORCH` 加在預覽的 request 上，倒數時每秒亮 150 毫秒，最後一下在拍之前至少 0.8 秒結束，自動曝光才有時間調回來。
 - 每台手機從送出 capture 到開始曝光的延遲不一樣：倒數時先送幾個只到預覽的 capture 量出延遲，拍的時候提早這麼多送出；實際拍到的時間用感光元件的時間戳記（`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`）換算，放在 `X-Taken-At` 回報，控制台會顯示每台差多少。
+- 控制台上「哪台手機現在能錄、能拍」「頂列的按鈕按不了是因為正在拍照還是錄影」「拍照進行到哪」這些規則在 [`server/public/capture.js`](../server/public/capture.js)（純函式，`npm run test:capture` 驗證）。拍照中頂列的拍照鈕原地變成同樣大小的取消鈕（兩種字疊在同一顆按鈕裡），進度寫在拍照設定下面，頂列才不會變寬、換行；`Esc` 也能取消。手機都在拍照或錄影時按 `P`、`R`，只跳一則提醒說原因。
 - 拍照中不能開始錄影、錄影中不能拍照（電腦和 App 都會擋）。取消時還沒拍的就不拍，已經拍到的照常傳完。電腦不認得的照片（例如在電腦上刪掉）留在手機上，可以存到手機的「相片／MultiCamRecorder」。
 - 模擬手機也會拍照（用 ffmpeg 產生測試圖），`--no-photo` 模擬還不會拍照的舊版 App，`--no-flash` 模擬沒有閃光燈的手機。
 
@@ -116,6 +117,15 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 - `npm run typecheck`：型別檢查。
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
 - `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化。
+- `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒標籤什麼時候顯示、看連拍時的按鍵。
+- `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 20 秒：
+  - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定和閃光提醒都開著。
+  - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
+  - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
+  - 看連拍時上一張、下一張至少 28×28，方向鍵、`Home`、`End` 能換張，到頭尾時焦點不會跑掉。
+  - 頁面上沒有程式錯誤。
+
+  找不到瀏覽器時，在自己的電腦上跳過，在 CI 上算失敗。
 - `npm run smoke-test`：自己開伺服器和兩支模擬手機（一支橫拿、一支直拿），大約 40 秒，把這些都跑一遍：
   - 錄影資料夾（還沒儲存就查得到剩多少空間）、配對、即時畫面、變焦、人像設定、錄不到所選解析度的手機事先回報、兩支同時錄影（從手機真的開始錄才計時）、傳檔驗證、裁剪（含拍攝時間和時間碼）、播放的 Range 請求、專案、標記、移到垃圾桶、刪檔同步、改名、移除手機、中英文訊息。
   - 擋下跨站請求、DNS rebinding、區網其他裝置的請求；壞掉的請求和訊息不會讓伺服器停掉。
@@ -206,6 +216,7 @@ android/app/src/main/
 tools/
   fake-phone.ts            模擬手機，也是通訊格式的參考實作
   smoke-test.ts            端對端測試，CI 在三種作業系統上跑
+  ui.test.mjs              控制台畫面測試（無頭 Chrome），CI 在三種作業系統上跑
   check.ts                 一致性檢查：控制台 JS 語法、中英文字串、版本號和日期
   install-android.sh       把 APK 裝到所有接上的手機
 docs/                      產品網站（GitHub Pages），也放 README 的圖和文件
@@ -262,7 +273,7 @@ llms.txt                   給 AI 工具讀的專案摘要
 
 1. **改版本號**：`package.json` 的 `version`；手機 App 改了的話，遞增 `android/app/build.gradle.kts` 的 `versionCode` 和 `versionName`（App 回報的版本直接讀 `BuildConfig.VERSION_NAME`，不用另外改），並把 `server/server.ts` 的 `LATEST_APP_VERSION` 改成同一版，舊版 App 連上時控制台才會提示更新。
 2. **改網站**：`docs/index.html`、`docs/en/index.html`（頁面上的「最新版」、頁尾和 JSON-LD 的 `softwareVersion`、`dateModified`），以及 `docs/sitemap.xml` 的 `lastmod`。
-3. **本機檢查**：`npm run typecheck && npm run check && npm run smoke-test`。`check` 會擋下版本號或日期沒改齊的地方。
+3. **本機檢查**：`npm run typecheck && npm run check && npm run smoke-test && npm run test:ui`。`check` 會擋下版本號或日期沒改齊的地方。
 4. **推上去等 CI 綠燈**：三個作業系統的測試和 App 編譯都要通過。
 5. **實機 5 分鐘檢查**：至少一支真的手機，配對 → 錄 1 分鐘 → 停止 → 影片傳完並能在控制台播放；App 改過的話，橫拿和直拿各錄一次。
 6. **編正式版 APK**：用專用金鑰簽章，設定在 `android/keystore.properties`（不放進 git，沒有這個檔案就只能編 debug 版）。`cd android && ./gradlew :app:assembleRelease`，再用 `apksigner verify --print-certs` 確認憑證的 SHA-256 指紋和 `server/server.ts` 的 `APP_CERT_SHA256` 一樣（README「這個 App 安全嗎？」、網站和配對網頁也寫著同一串，`npm run check` 會比對）。

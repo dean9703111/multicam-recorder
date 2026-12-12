@@ -1,6 +1,7 @@
 import { html, render, useEffect, useLayoutEffect, useRef, useState } from '/vendor/preact-htm.js';
 import { samplePixels, difference, matchControls } from '/color-match.js';
 import { getLang, listJoin, resolveLang, setLang, tr } from '/i18n.js';
+import { busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
 
 // 介面文字都在 i18n.js；這裡的 tr(key) 依目前的語言取字
 const stateLabel = (s) => tr(`state.${s}`);
@@ -75,7 +76,6 @@ async function post(path, body = {}) {
   return data;
 }
 
-const isActive = (f) => f.state === 'starting' || f.state === 'recording';
 const resolutionOf = (state) => state.resolutions.find((r) => r.id === state.settings.resolution) ?? state.resolutions[0];
 const bytesPerTake = (state, r) => (r.bitrate / 8) * state.limits.maxDurationSec;
 // 實際尺寸對應到選項名稱，例如 3840×2160 → 4K
@@ -98,30 +98,28 @@ function guideStyle(guide, frameRatio) {
 }
 // ---------- 拍照 ----------
 
-// 正在倒數或拍攝（手機還沒回報拍完）
-const isCapturing = (e) => e.state === 'capturing';
 // 連拍每台幾張：秒數 ÷ 間隔
 const burstCount = (state) => Math.min(state.photoOptions.maxPhotos, Math.round((state.settings.burstSeconds * 1000) / state.settings.burstIntervalMs));
 // 連拍裡第 index 張的檔名（和電腦端 photo.ts 的 burstFileName 一樣）
 const shotName = (e, index) => (e.mode === 'burst' ? `${e.name}_${String(index + 1).padStart(3, '0')}.jpg` : e.name);
 // 照片的狀態借用影片的顏色：拍攝中像錄影中、傳輸中一樣、完成是綠的
 const PHOTO_CHIP = { capturing: 'recording', uploading: 'finishing', ready: 'ready', failed: 'failed' };
-
-// 拍照進行到哪：還沒開始倒數、倒數剩幾秒、連拍到第幾張（照時間推算，手機實際拍到的以回報為準）、拍完等手機回報
-function photoPhase(e, t) {
-  if (t < e.startAt) return { kind: 'preparing' };
-  if (t < e.captureAt) return { kind: 'countdown', sec: Math.ceil((e.captureAt - t) / 1000) };
-  const n = e.intervalMs ? Math.floor((t - e.captureAt) / e.intervalMs) + 1 : 1;
-  if (e.mode === 'burst' && n <= e.count) return { kind: 'shooting', n, count: e.count };
-  return { kind: 'saving', n: 1 };
-}
+// 拍照進度的文字：準備、倒數幾秒、連拍到第幾張、存檔中
+const photoStatusText = (phase) =>
+  phase.kind === 'countdown'
+    ? tr('photo.readoutCountdown', { n: phase.sec })
+    : phase.kind === 'shooting'
+      ? tr('photo.readoutShooting', phase)
+      : tr(phase.kind === 'preparing' ? 'photo.readoutPreparing' : 'photo.readoutSaving');
+// 要打字的欄位：快捷鍵在這裡面不觸發
+const TYPING = 'textarea, select, input:not([type=radio], [type=checkbox], [type=range])';
 
 // 拍照設定做不到的手機：App 太舊不能拍照、沒有閃光燈（只顯示螢幕上的倒數）
 function photoNotes(state) {
   const notes = [];
   for (const d of state.devices.filter((x) => x.online)) {
     if (!d.features.includes('photo')) notes.push(tr('photo.oldApp', { name: d.name }));
-    else if (state.settings.photoFlash && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
+    else if (flashCueOn(state.settings) && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
   }
   return notes;
 }
@@ -290,6 +288,8 @@ function App() {
   const [dismissed, setDismissed] = useState(() => new Set()); // 按過「知道了」的提醒
   const warnedTakes = useRef(new Set());
   const chimedTakes = useRef(null); // 已經響過「自動停止」的段落；第一次載入時先把現有的記起來，不響
+  const live = useRef(null); // 快捷鍵要看的最新狀態（按鍵的處理只在對話框、選單變動時重新綁定）
+  live.current = { state, selection };
 
   const notify = (text, kind = 'info', action) => setToast({ text, kind, action, id: Date.now() });
   const dismiss = (key) => setDismissed((cur) => new Set(cur).add(key));
@@ -370,27 +370,32 @@ function App() {
     return () => window.removeEventListener('pointerdown', close);
   }, [menu]);
 
-  // 快捷鍵：R 全部開始、S 全部停止、P 全部拍照。在要打字的欄位裡、或按著 ⌘/Ctrl（例如 ⌘R 重新整理）時不觸發；
+  // 快捷鍵：R 全部開始、S 全部停止、P 全部拍照、Esc 取消拍照。在要打字的欄位裡、或按著 ⌘/Ctrl（例如 ⌘R 重新整理）時不觸發；
   // 單選鈕、滑桿（例如剛調完變焦）不用打字，照樣有效。
-  // R／S 永遠有效：選單開著就先關掉再執行；對話框開著時提醒先關掉，不會按了沒反應。
+  // R／S／P 永遠有反應：選單開著就先關掉再執行；對話框開著時提醒先關掉；手機都在拍照或錄影、按鈕灰掉時，用一則提醒說為什麼。
   useEffect(() => {
     const onKey = (e) => {
+      const { state: now, selection: picking } = live.current;
       if (e.key === 'Escape') {
-        // 先關對話框和選單，沒有的話才離開選取模式
+        // 先關對話框和選單，再離開選取模式；都沒有時，正在拍照就取消（在要打字的欄位裡按 Esc 只是不打了，不算）
         if (modal || menu) {
           setMenu(null);
           setModal(null);
-        } else setSelection(null);
+        } else if (picking) setSelection(null);
+        else if (now?.photos.some(isCapturing) && !e.repeat && !e.target.closest?.(TYPING)) cancelPhoto();
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      if (e.target.closest?.('textarea, select, input:not([type=radio], [type=checkbox], [type=range])')) return;
+      if (e.target.closest?.(TYPING)) return;
       const k = e.key.toLowerCase();
       if (k !== 'r' && k !== 's' && k !== 'p') return;
       if (modal) return notify(tr('toast.modalOpen'), 'warn');
       if (menu) setMenu(null);
+      if (k === 's') return stop();
+      const action = k === 'p' ? 'photo' : 'record';
+      const reason = now && busyReason(action, now.devices, now.files, now.photos);
+      if (reason) return notify(tr(`busy.${action}.${reason}`), 'warn');
       if (k === 'r') start();
-      else if (k === 's') stop();
       else takePhoto();
     };
     window.addEventListener('keydown', onKey);
@@ -459,7 +464,8 @@ function App() {
   const t = now + state.clockOffset;
   const online = state.devices.filter((d) => d.online);
   const recording = state.files.some(isActive);
-  const canStart = online.some((d) => !state.files.some((f) => f.deviceId === d.id && isActive(f)) && d.status.cameraReady !== false);
+  // 沒在錄影、也沒在拍照的手機才能開始錄影
+  const canStart = online.some((d) => canRecordOn(d, state.files, state.photos));
   // 手機多時，每台的監看區縮小，播放器點了才打開
   const compact = state.devices.length > 3;
   const toggleMenu = (name) => setMenu(menu === name ? null : name);
@@ -476,13 +482,11 @@ function App() {
   const outdated = state.devices.filter((d) => d.online && isOlder(d.appVersion, state.latestAppVersion));
   // 拍照：倒數或拍攝中的，和還有沒有手機可以拍（沒在錄影、沒在拍照、相機開著、App 支援拍照）
   const capturing = state.photos.filter(isCapturing);
-  const canPhoto = online.some(
-    (d) =>
-      d.features.includes('photo') &&
-      d.status.cameraReady !== false &&
-      !state.files.some((f) => f.deviceId === d.id && isActive(f)) &&
-      !capturing.some((e) => e.deviceId === d.id),
-  );
+  const canPhoto = online.some((d) => canPhotoOn(d, state.files, state.photos));
+  // 每台都在錄影時，按不了的拍照鈕和開始鈕一樣收起來，拍照設定下面寫「停止錄影後才能拍照」
+  const photoBlocked = busyReason('photo', state.devices, state.files, state.photos);
+  // 拍照中，拍照鈕變成取消鈕。兩種字疊在同一顆按鈕裡、只顯示一種，寬度一樣，換過去時頂列不會動
+  const shooting = capturing.length > 0;
   // 已經移除、但在這個專案裡還有影片的手機，也列出來（影片才不會像是不見了）
   const removed = state.removedDevices.map((r) => ({ ...r, online: false, status: {}, features: [], camera: null, removed: true }));
 
@@ -512,7 +516,7 @@ function App() {
           )}
           onSelect=${fromMenu(() => setSelection(new Set()))}
         />
-        <div class="readout">
+        <div class="readout phones-readout">
           <span class="label">${tr('top.phones')}</span>
           <span class="readout-value">${online.length}<small>/ ${state.devices.length}${tr('top.phonesUnit')}</small></span>
         </div>
@@ -526,6 +530,8 @@ function App() {
         />
         <${PhotoControl}
           state=${state}
+          status=${photoStatus(capturing, t)}
+          recording=${photoBlocked === 'recording'}
           open=${menu === 'photo'}
           onToggle=${() => toggleMenu('photo')}
           onClose=${() => setMenu(null)}
@@ -535,28 +541,45 @@ function App() {
       <div class="transport">
         ${recInfo && html`<span class="rec-readout">${tr('top.rec', recInfo)}</span>`}
         ${showStart &&
-        html`<button class="btn-rec" disabled=${!canStart || !connected} onClick=${() => start()} aria-keyshortcuts="R">
+        html`<button class="btn-rec" disabled=${!canStart || !connected} onClick=${() => start()} aria-keyshortcuts="R" title=${tr('top.key', { key: 'R' })}>
           <span class="dot"></span>${tr('top.record')}<kbd>R</kbd>
         </button>`}
-        <button class=${`btn-stop ${recording ? 'live' : ''}`} disabled=${!recording || !connected} onClick=${() => stop()} aria-keyshortcuts="S">
+        <button class=${`btn-stop ${recording ? 'live' : ''}`} disabled=${!recording || !connected} onClick=${() => stop()} aria-keyshortcuts="S" title=${tr('top.key', { key: 'S' })}>
           <span class="square"></span>${tr('top.stop')}<kbd>S</kbd>
         </button>
-        ${capturing.length
-          ? html`<${PhotoReadout} entries=${capturing} t=${t} onCancel=${cancelPhoto} />`
-          : html`<button class="btn-photo" disabled=${!canPhoto || !connected} onClick=${() => takePhoto()} aria-keyshortcuts="P">
-              <span class="lens" aria-hidden="true"></span>${tr('top.photo')}<kbd>P</kbd>
-            </button>`}
+        ${(shooting || photoBlocked !== 'recording') &&
+        html`<button
+          class=${`btn-photo ${shooting ? 'cancel' : ''}`}
+          disabled=${!connected || (!shooting && !canPhoto)}
+          onClick=${shooting ? cancelPhoto : () => takePhoto()}
+          aria-label=${shooting ? tr('photo.cancel') : undefined}
+          aria-keyshortcuts=${shooting ? 'Escape' : 'P'}
+          title=${shooting ? `${tr('photo.cancel')}｜${tr('top.key', { key: 'Esc' })}` : tr('top.key', { key: 'P' })}
+        >
+          <span class="swap">
+            <span class=${shooting ? 'off' : ''}><span class="lens" aria-hidden="true"></span>${tr('top.photo')}<kbd>P</kbd></span>
+            <span class=${shooting ? '' : 'off'}><span class="cross" aria-hidden="true"></span>${tr('photo.cancelShort')}<kbd>Esc</kbd></span>
+          </span>
+        </button>`}
       </div>
       <div class="tools">
-        <button class="btn-ghost" onClick=${() => setModal({ kind: 'pair' })}>${tr('top.pair')}</button>
-        <button class="btn-ghost" onClick=${() => setModal({ kind: 'settings' })}>${tr('top.settings')}</button>
+        <button class="btn-ghost btn-tool" aria-label=${tr('top.pair')} title=${tr('top.pair')} onClick=${() => setModal({ kind: 'pair' })}>
+          <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM20 14v1M14 20h1" /></svg>
+          <span class="tool-label">${tr('top.pair')}</span>
+        </button>
+        <button class="btn-ghost btn-tool" aria-label=${tr('top.settings')} title=${tr('top.settings')} onClick=${() => setModal({ kind: 'settings' })}>
+          <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="17" r="2" /></svg>
+          <span class="tool-label">${tr('top.settings')}</span>
+        </button>
         <button
-          class="btn-ghost btn-lang"
+          class="btn-ghost btn-tool btn-lang"
           lang=${lang === 'en' ? 'zh-Hant-TW' : 'en'}
+          aria-label=${tr('top.switchLang')}
           title=${tr('top.switchLangTitle')}
           onClick=${() => run(() => post('/api/settings', { language: lang === 'en' ? 'zh-TW' : 'en' }))}
         >
-          ${tr('top.switchLang')}
+          <span class="tool-short" aria-hidden="true">${tr('top.switchLangShort')}</span>
+          <span class="tool-label">${tr('top.switchLang')}</span>
         </button>
       </div>
     </header>
@@ -772,7 +795,7 @@ function ProjectControl({ state, open, recording, onToggle, onClose, onNew, onEn
   const menuRef = useInView(open);
   return html`<div class="readout menu-anchor" onfocusout=${closeOnFocusOut(open, onClose)}>
     <span class="label">${tr('project.label')}</span>
-    <button class=${`picker ${p ? '' : 'unset'}`} title=${p?.name} aria-expanded=${open} onClick=${onToggle}>
+    <button class=${`picker project-picker ${p ? '' : 'unset'}`} title=${p?.name} aria-expanded=${open} onClick=${onToggle}>
       <span class="picker-value">${p ? p.name : tr('project.none')}</span>
       <span class="caret" aria-hidden="true"></span>
     </button>
@@ -1150,8 +1173,8 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
   const warn = recording && maxMs - elapsed <= state.limits.warnBeforeSec * 1000;
   const st = device.status;
 
-  // 監看區平常顯示即時畫面。錄完的影片傳完後會自動放上來播放（錄影中、正在播別支時不打斷，手機多時不自動切換），
-  // 按「回到即時畫面」回去。按下開始錄影就一律切回即時畫面，正在播的影片也會停掉，才看得到現在拍到什麼。
+  // 監看區平常顯示即時畫面。錄完的影片傳完後會自動放上來播放（錄影中、拍照中、正在播別支時不打斷，手機多時不自動切換），
+  // 按「回到即時畫面」回去。按下開始錄影或拍照就一律切回即時畫面，正在播的影片也會停掉，才看得到現在拍到什麼。
   const [selectedId, setSelectedId] = useState(null); // null 表示看即時畫面
   const videoRef = useRef(null);
   const prevLatest = useRef(undefined); // 第一次載入時不切換，先看即時畫面
@@ -1164,16 +1187,16 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
     const idle = videoRef.current?.paused ?? true;
     const fresh = prevLatest.current !== undefined && latestReady && latestReady !== prevLatest.current;
     // 選的影片不在清單上了（例如換了專案）也算沒有選
-    if (!compact && !active && fresh && idle && (!selected || selectedId === prevLatest.current)) setSelectedId(latestReady);
+    if (!compact && !active && !shooting && fresh && idle && (!selected || selectedId === prevLatest.current)) setSelectedId(latestReady);
     prevLatest.current = latestReady;
   }, [latestReady]);
+  // 開始錄影、開始拍照（包括倒數）時回到即時畫面，才看得到現在拍到什麼：正在播的影片停掉、正在看的照片關掉
   useEffect(() => {
-    if (active) setSelectedId(null);
-  }, [active?.id]);
-  // 開始錄影、開始拍照時回到即時畫面，才看得到現在拍到什麼；選了影片就不看照片
-  useEffect(() => {
-    if (active || shooting) setPhotoView(null);
+    if (!active && !shooting) return;
+    setSelectedId(null);
+    setPhotoView(null);
   }, [active?.id, shooting?.id]);
+  // 選了影片就不看照片
   useEffect(() => {
     if (selectedId) setPhotoView(null);
   }, [selectedId]);
@@ -1374,23 +1397,10 @@ function PhotoOverlay({ e, t }) {
   </div>`;
 }
 
-// 頂列：拍照中顯示倒數或連拍進度，旁邊是取消
-function PhotoReadout({ entries, t, onCancel }) {
-  // 同一次按下的每台手機時間都一樣；分開按的取最早拍的那一組
-  const e = entries.reduce((a, b) => (b.captureAt < a.captureAt ? b : a));
-  const phase = photoPhase(e, t);
-  const text =
-    phase.kind === 'countdown'
-      ? tr('photo.readoutCountdown', { n: phase.sec })
-      : phase.kind === 'shooting'
-        ? tr('photo.readoutShooting', phase)
-        : tr(phase.kind === 'preparing' ? 'photo.readoutPreparing' : 'photo.readoutSaving');
-  return html`<span class="rec-readout photo-readout">${text}</span>
-    <button class="btn-ghost btn-cancel-photo" onClick=${onCancel}>${tr('photo.cancel')}</button>`;
-}
-
-// 拍照設定：頂列的按鈕寫出單張或連拍、倒數幾秒，選單裡改了馬上跟著變。拍照中也可以改，下一次才套用
-function PhotoControl({ state, open, onToggle, onClose, run }) {
+// 拍照設定：頂列的按鈕寫出單張或連拍、倒數幾秒，選單裡改了馬上跟著變。拍照中也可以改，下一次才套用。
+// 按鈕下面那行平常是說明；拍照中改成倒數或連拍進度（頂列的拍照鈕換成同樣大小的取消鈕，頂列才不會變寬、換行），
+// 每台都在錄影時寫「停止錄影後才能拍照」
+function PhotoControl({ state, status, recording, open, onToggle, onClose, run }) {
   const s = state.settings;
   const o = state.photoOptions;
   const set = (patch) => run(() => post('/api/settings', patch));
@@ -1404,10 +1414,14 @@ function PhotoControl({ state, open, onToggle, onClose, run }) {
       <span class="picker-value">
         ${burst ? tr('photo.burstValue', { n: count }) : tr('photo.singleValue')}<small>${s.photoCountdown ? tr('photo.countdownShort', { n: s.photoCountdown }) : tr('photo.noCountdown')}</small>
       </span>
-      ${s.photoFlash && html`<span class="picker-tag">${tr('photo.tag.flash')}</span>`}
+      ${flashCueOn(s) && html`<span class="picker-tag">${tr('photo.tag.flash')}</span>`}
       <span class="caret" aria-hidden="true"></span>
     </button>
-    <span class="readout-note">${burst ? tr('photo.noteBurst', { interval: s.burstIntervalMs / 1000, sec: s.burstSeconds }) : tr('photo.noteSingle')}</span>
+    ${status
+      ? html`<span class="readout-note photo-status">${photoStatusText(status)}</span>`
+      : html`<span class="readout-note">
+          ${recording ? tr('photo.noteRecording') : burst ? tr('photo.noteBurst', { interval: s.burstIntervalMs / 1000, sec: s.burstSeconds }) : tr('photo.noteSingle')}
+        </span>`}
     ${open &&
     html`<div class="menu spec-menu" ref=${menuRef}>
       <div class="spec-group">
@@ -1453,7 +1467,13 @@ function PhotoControl({ state, open, onToggle, onClose, run }) {
       </div>`}
       <div class="spec-group">
         <div class="menu-title">${tr('photo.reminder')}</div>
-        <${Switch} label=${tr('photo.flash')} note=${tr('photo.flashNote')} checked=${s.photoFlash} onChange=${(on) => set({ photoFlash: on })} />
+        <${Switch}
+          label=${tr('photo.flash')}
+          note=${s.photoCountdown ? tr('photo.flashNote') : tr('photo.flashNeedsCountdown')}
+          checked=${s.photoFlash}
+          disabled=${!s.photoCountdown}
+          onChange=${(on) => set({ photoFlash: on })}
+        />
         ${photoNotes(state).map((n) => html`<p class="menu-hint warn">${n}</p>`)}
       </div>
     </div>`}
@@ -1521,17 +1541,30 @@ function PhotoItem({ e, state, t, selected, onView, onTrash }) {
   </li>`;
 }
 
-// 看照片時監看區下方：檔名、連拍的上一張／下一張和拉桿、在資料夾中顯示、回到即時畫面
+// 看照片時監看區下方：檔名、連拍的上一張／下一張和拉桿、在資料夾中顯示、回到即時畫面。
+// 焦點在這一列時 ← → 換張、Home／End 跳到第一張／最後一張（拉桿自己會處理方向鍵）。
+// 到頭尾時上一張／下一張用 aria-disabled 而不是 disabled：按鈕灰掉時焦點才不會跑掉，方向鍵還能繼續用
 function PhotoCaption({ state, e, index, onIndex, onClose, run }) {
   const pos = Math.max(0, e.shots.findIndex((s) => s.index === index));
-  const go = (p) => onIndex(e.shots[Math.min(e.shots.length - 1, Math.max(0, p))].index);
-  return html`<div class="monitor-caption photo-caption">
+  const count = e.shots.length;
+  const go = (p) => {
+    const to = Math.min(count - 1, Math.max(0, p));
+    if (to !== pos) onIndex(e.shots[to].index);
+  };
+  const onKeyDown = (ev) => {
+    if (e.mode !== 'burst' || ev.target.type === 'range') return;
+    const next = stepByKey(ev.key, pos, count);
+    if (next === null) return;
+    ev.preventDefault();
+    go(next);
+  };
+  return html`<div class="monitor-caption photo-caption" onKeyDown=${onKeyDown}>
       <span>${shotName(e, index)}</span>
       ${e.mode === 'burst' &&
       html`<span class="photo-step">
-        <button class="btn-link" disabled=${pos <= 0} onClick=${() => go(pos - 1)} aria-label=${tr('photo.prev')}>‹</button>
-        ${tr('photo.position', { n: pos + 1, count: e.shots.length })}
-        <button class="btn-link" disabled=${pos >= e.shots.length - 1} onClick=${() => go(pos + 1)} aria-label=${tr('photo.next')}>›</button>
+        <button class="step-btn" aria-disabled=${pos <= 0} onClick=${() => go(pos - 1)} aria-label=${tr('photo.prev')} title=${tr('photo.prevTitle')}>‹</button>
+        ${tr('photo.position', { n: pos + 1, count })}
+        <button class="step-btn" aria-disabled=${pos >= count - 1} onClick=${() => go(pos + 1)} aria-label=${tr('photo.next')} title=${tr('photo.nextTitle')}>›</button>
       </span>`}
       <button class="btn-link" onClick=${() => run(() => post('/api/open-folder', { photoId: e.id }))}>${revealLabel(state)}</button>
       <button class="btn-link" onClick=${onClose}>${tr('bay.backToLive')}</button>

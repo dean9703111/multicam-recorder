@@ -49,7 +49,10 @@ jobs:
       - run: npm run test:app-update
       - run: npm run test:camera
       - run: npm run test:photo
+      - run: npm run test:capture
       - run: npm run smoke-test
+      # 控制台畫面測試：用 runner 上裝好的 Chrome（找不到時在 CI 上算失敗）
+      - run: npm run test:ui
 
   android:
     name: Android app
