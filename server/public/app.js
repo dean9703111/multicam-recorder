@@ -120,10 +120,16 @@ function photoNotes(state) {
   for (const d of state.devices.filter((x) => x.online)) {
     if (!d.features.includes('photo')) notes.push(tr('photo.oldApp', { name: d.name }));
     else if (flashCueOn(state.settings) && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
-    if (beautyMissing(state.settings, d)) notes.push(tr('photo.noBeauty', { name: d.name }));
   }
   return notes;
 }
+
+// 美顏做不到的手機：寫在選單的美顏那一組裡，緊接在等級下面
+const beautyNotes = (state) =>
+  state.devices.filter((d) => d.online && beautyMissing(state.settings, d)).map((d) => tr('photo.noBeauty', { name: d.name }));
+
+// 美顏用了哪兩級，例如「美顏：磨皮美白「中」、瘦臉大眼「輕」」（頂列標籤和照片清單滑過去看得到）
+const beautySummary = (skin, shape) => tr('photo.beautySummary', { skin: tr(`photo.level.${skin}`), shape: tr(`photo.level.${shape}`) });
 
 // 段數：同一次按開始錄的算一段
 const countTakes = (files) => new Set(files.map((f) => f.takeId)).size;
@@ -1403,8 +1409,8 @@ const TAG_ICONS = {
   flash: 'M13.5 2 5 13.5h6L10 22l9-12h-6.2z', // 閃電
   beauty: 'M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z', // 閃亮
 };
-function IconTag({ icon, text }) {
-  return html`<span class="picker-tag icon-tag" title=${text}>
+function IconTag({ icon, text, title }) {
+  return html`<span class="picker-tag icon-tag" title=${title ?? text}>
     <svg class="tag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${TAG_ICONS[icon]} /></svg><span class="tag-text">${text}</span>
   </span>`;
 }
@@ -1427,7 +1433,7 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
         ${burst ? tr('photo.burstValue', { n: count }) : tr('photo.singleValue')}<small>${s.photoCountdown ? tr('photo.countdownShort', { n: s.photoCountdown }) : tr('photo.noCountdown')}</small>
       </span>
       ${flashCueOn(s) && html`<${IconTag} icon="flash" text=${tr('photo.tag.flash')} />`}
-      ${beautyOn(s) && html`<${IconTag} icon="beauty" text=${tr('photo.tag.beauty')} />`}
+      ${beautyOn(s) && html`<${IconTag} icon="beauty" text=${tr('photo.tag.beauty')} title=${beautySummary(s.photoSkin, s.photoShape)} />`}
       <span class="caret" aria-hidden="true"></span>
     </button>
     ${status
@@ -1478,24 +1484,26 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
         />
         <p class="menu-hint">${tr('photo.burstHint', { n: count, size: `${o.burstMax.height}p` })}</p>
       </div>`}
-      <div class="spec-group">
-        <div class="menu-title">${tr('photo.skin')}</div>
+      <div class="spec-group beauty-group">
+        <div class="menu-title">${tr('photo.beauty')}</div>
+        <div class="menu-sub">${tr('photo.skin')}</div>
         <${Segmented}
           name="photoSkin"
-          label=${tr('photo.skin')}
+          label=${`${tr('photo.beauty')}: ${tr('photo.skin')}`}
           value=${s.photoSkin}
           options=${o.beautyLevels.map((n) => ({ value: n, label: tr(`photo.level.${n}`) }))}
           onChange=${(n) => set({ photoSkin: n })}
         />
-        <div class="menu-title">${tr('photo.shape')}</div>
+        <div class="menu-sub">${tr('photo.shape')}</div>
         <${Segmented}
           name="photoShape"
-          label=${tr('photo.shape')}
+          label=${`${tr('photo.beauty')}: ${tr('photo.shape')}`}
           value=${s.photoShape}
           options=${o.beautyLevels.map((n) => ({ value: n, label: tr(`photo.level.${n}`) }))}
           onChange=${(n) => set({ photoShape: n })}
         />
-        <p class="menu-hint">${tr('photo.beautyHint')}</p>
+        <p class="menu-hint">${tr('photo.beautyHint')}${burst && beautyOn(s) ? ` ${tr('photo.beautyBurstHint')}` : ''}</p>
+        ${beautyNotes(state).map((n) => html`<p class="menu-hint warn">${n}</p>`)}
       </div>
       <div class="spec-group">
         <div class="menu-title">${tr('photo.reminder')}</div>
@@ -1555,7 +1563,7 @@ function PhotoItem({ e, state, t, selected, onView, onTrash }) {
         <span class=${`chip ${PHOTO_CHIP[e.state]}`}>${tr(`photoState.${e.state}`)}</span>
         <span>${detail}</span>
         ${e.beauty &&
-        html`<span class=${`photo-tag ${e.beautyFailed ? 'warn' : ''}`}>
+        html`<span class=${`photo-tag ${e.beautyFailed ? 'warn' : ''}`} title=${beautySummary(e.beauty.skin, e.beauty.shape)}>
           ${e.beautyFailed ? tr('photoItem.beautyFailed', { n: e.beautyFailed, burst }) : tr('photoItem.beauty')}
         </span>`}
         ${sync && html`<span class="clip-sync">${sync}</span>`}

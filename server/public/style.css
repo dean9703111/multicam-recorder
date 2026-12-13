@@ -1422,6 +1422,19 @@ kbd {
   margin: 8px 0 0;
 }
 
+/* 同一組裡的第二列（連拍多久、瘦臉大眼）和上面的按鈕隔開，才不會看起來像上一列的說明 */
+.spec-menu .seg + .menu-title,
+.spec-menu .seg + .menu-sub {
+  margin-top: 14px;
+}
+
+/* 組裡的小標題（美顏底下的磨皮美白、瘦臉大眼）：比組名小一級 */
+.menu-sub {
+  padding: 0 0 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
 /* 分段按鈕：選項全部攤開，選中的亮起來。裡面是看不到的原生單選鈕 */
 .seg {
   display: flex;

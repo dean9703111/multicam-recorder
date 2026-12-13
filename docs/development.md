@@ -124,7 +124,7 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 - `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的）。
 - `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 20 秒：
   - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著。
-  - 在拍照選單設定美顏的兩項等級，頂列出現「美顏」標籤，選單寫出不支援美顏的手機；拍下的照片只有支援的那台標成美顏。
+  - 在拍照選單設定美顏的兩項等級，頂列出現「美顏」標籤（滑過去看得到等級），不支援美顏的手機寫在美顏那一組裡；拍下的照片只有支援的那台標成美顏，滑過去看得到當時的等級。
   - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
   - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
   - 看連拍時上一張、下一張至少 28×28，方向鍵、`Home`、`End` 能換張，到頭尾時焦點不會跑掉。

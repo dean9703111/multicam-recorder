@@ -389,7 +389,7 @@ uiTest('the flash cue tag is hidden when no countdown is set, and the switch say
   await waitForPage('選單關掉', `!document.querySelector('.spec-menu [role=switch]')`);
 });
 
-uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot retouch are named, and photos are labeled', async () => {
+uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot retouch are named under the beauty settings, and photos are labeled', async () => {
   await reset();
   const beautyTag = `[...document.querySelectorAll('.photo-picker .picker-tag')].some((t) => t.textContent.trim() === '美顏')`;
   await settings({ photoMode: 'single', photoCountdown: 0, photoSkin: 0, photoShape: 0 });
@@ -403,12 +403,32 @@ uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot ret
   await click('.spec-menu .seg-item:has(input[name=photoShape][value="1"])');
   await waitFor('瘦臉大眼設成「輕」', async () => (await serverState()).settings.photoShape === 1);
   await waitForPage('頂列出現美顏標籤', beautyTag);
+  // 不支援的手機寫在美顏那一組裡（不是寫在下面的閃光提醒旁邊，免得看成是閃光的問題）
+  const beautyGroup = `[...document.querySelectorAll('.spec-menu .spec-group')].find((g) => g.querySelector('input[name=photoSkin]'))`;
   await waitForPage(
-    '選單寫出不支援美顏的那支手機',
-    `[...document.querySelectorAll('.spec-menu .menu-hint.warn')].some((p) => p.textContent.includes('UIPortrait') && p.textContent.includes('不支援美顏'))`,
+    '美顏那一組寫出不支援美顏的那支手機',
+    `[...${beautyGroup}.querySelectorAll('.menu-hint.warn')].some((p) => p.textContent.includes('UIPortrait') && p.textContent.includes('不支援美顏'))`,
+  );
+  assert.equal(
+    await evaluate(`[...document.querySelectorAll('.spec-menu .spec-group')].filter((g) => g.textContent.includes('不支援美顏')).length`),
+    1,
+    '不支援美顏只寫一次，而且只在美顏那一組',
   );
   const checked = await evaluate(`[...document.querySelectorAll('.spec-menu input[name=photoSkin], .spec-menu input[name=photoShape]')].filter((i) => i.checked).map((i) => i.name + '=' + i.value).join(',')`);
   assert.equal(checked, 'photoSkin=2,photoShape=1', '選單要顯示選好的等級');
+  // 組名「美顏」只出現一次，兩列各自的小標題緊接在按鈕上面，和上一列的按鈕隔開
+  const layout = await evaluate(`(() => {
+    const g = ${beautyGroup};
+    const subs = [...g.querySelectorAll('.menu-sub')].map((x) => x.textContent.trim());
+    const segs = [...g.querySelectorAll('.seg')];
+    const gap = g.querySelectorAll('.menu-sub')[1].getBoundingClientRect().top - segs[0].getBoundingClientRect().bottom;
+    return { title: g.querySelector('.menu-title').textContent.trim(), subs, gap };
+  })()`);
+  assert.equal(layout.title, '美顏');
+  assert.deepEqual(layout.subs, ['磨皮美白', '瘦臉大眼']);
+  assert.ok(layout.gap >= 10, `瘦臉大眼的小標題要和上面的按鈕隔開（現在 ${layout.gap}px）`);
+  const tagTitle = await evaluate(`[...document.querySelectorAll('.photo-picker .picker-tag')].find((t) => t.textContent.trim() === '美顏')?.title`);
+  assert.equal(tagTitle, '美顏：磨皮美白「中」、瘦臉大眼「輕」', '頂列的美顏標籤滑過去看得到兩項的等級');
   await press('Escape');
   await waitForPage('選單關掉', `!document.querySelector('.spec-menu')`);
 
@@ -433,7 +453,11 @@ uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot ret
     const model = shot.devices.find((d) => d.id === e.deviceId).model;
     const tag = await evaluate(`[...document.querySelectorAll('.photo-item')].find((li) => li.textContent.includes(${JSON.stringify(e.name)}))?.querySelector('.photo-tag')?.textContent.trim() ?? null`);
     if (model === 'UI Portrait') assert.equal(tag, null, '不支援美顏的手機照原樣存，不標美顏');
-    else assert.equal(tag, '美顏', '支援美顏的手機拍的照片要標成美顏');
+    else {
+      assert.equal(tag, '美顏', '支援美顏的手機拍的照片要標成美顏');
+      const title = await evaluate(`[...document.querySelectorAll('.photo-item')].find((li) => li.textContent.includes(${JSON.stringify(e.name)}))?.querySelector('.photo-tag')?.title`);
+      assert.equal(title, '美顏：磨皮美白「中」、瘦臉大眼「輕」', '照片上的美顏標籤滑過去看得到當時的等級');
+    }
   }
   await settings(WIDEST_PHOTO);
 });
