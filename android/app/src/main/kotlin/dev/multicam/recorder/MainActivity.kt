@@ -629,6 +629,10 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         val size = Size(msg.optInt("width", 1920), msg.optInt("height", 1080))
         // 電腦給的名稱只取最後一段，不會寫到別的資料夾
         val name = File(msg.getString("fileName")).name
+        // 美顏：電腦有要求、這支手機也支援才做。在寫照片的執行緒裡存檔之前處理，失敗就存原圖
+        val beauty = msg.optJSONObject("beauty")?.takeIf { Beauty.supported }?.let {
+            BeautyParams.of(it.optDouble("smoothing"), it.optDouble("whiteness"), it.optDouble("thinFace"), it.optDouble("bigEye"))
+        }
         // 寬鬆估計：JPEG 大約每個像素半個位元組
         val needed = count * size.width.toLong() * size.height / 2
         val free = runCatching { StatFs(picturesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
@@ -651,6 +655,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             orientation = camera.orientationHint(displayRotationDegrees()),
             still = !burst,
             fileFor = { i -> if (burst) File(dir, "%s_%03d.jpg".format(name, i + 1)) else File(dir, name) },
+            processor = beauty?.let { beautyProcessor(it, quality = if (burst) 90 else 95) },
         )
         camera.takePhotos(spec, object : CameraRecorder.PhotoListener {
             override fun onShot(index: Int, file: File, takenAtMs: Long) {
@@ -658,10 +663,11 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
                 render()
             }
 
-            override fun onDone(taken: Int, size: Size, stoppedBy: String?) {
+            override fun onDone(taken: Int, size: Size, stoppedBy: String?, processFailed: Int) {
                 link.send(
                     JSONObject().put("type", "photoDone").put("photoId", photoId).put("taken", taken)
-                        .put("width", size.width).put("height", size.height).put("orientation", run.orientation),
+                        .put("width", size.width).put("height", size.height).put("orientation", run.orientation)
+                        .apply { if (processFailed > 0) put("beautyFailed", processFailed) },
                     queueIfOffline = true,
                 )
                 if (stoppedBy != null && stoppedBy != "cancelled") toast(photoFailureText(stoppedBy, ""))
@@ -677,6 +683,15 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         main.post(photoTick)
         sendStatus()
         render()
+    }
+
+    // 美顏用和相機一樣的 JPEG 畫質重新壓縮（單張 95、連拍 90）
+    private fun beautyProcessor(params: BeautyParams, quality: Int) = object : CameraRecorder.PhotoProcessor {
+        override fun prepare() {
+            Beauty.prepare(applicationContext)
+        }
+
+        override fun process(jpeg: ByteArray) = Beauty.apply(applicationContext, jpeg, params, quality)
     }
 
     // 只理會現在這一次；已經拍完的不再回報，免得把電腦上拍好的那組改成失敗

@@ -465,15 +465,30 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   // 前面的測試改過手機的名稱，用現在的名稱比對訊息
   const nameOf = (id: string) => s.devices.find((d: any) => d.id === id)?.name;
   assert(
-    p.photoMode === 'single' && p.photoCountdown === 5 && p.burstIntervalMs === 100 && p.burstSeconds === 5 && p.photoFlash === true,
+    p.photoMode === 'single' &&
+      p.photoCountdown === 5 &&
+      p.burstIntervalMs === 100 &&
+      p.burstSeconds === 5 &&
+      p.photoFlash === true &&
+      p.photoSkin === 0 &&
+      p.photoShape === 0,
     `拍照設定的預設值不對：${JSON.stringify(p)}`,
   );
   assert(devices.every((d) => d.features.includes('photo') && d.camera.flash === true), '兩支手機應該回報可以拍照、有閃光燈');
-  for (const bad of [{ photoCountdown: 7 }, { burstIntervalMs: 50 }, { burstSeconds: 0 }, { photoMode: 'video' }, { photoFlash: 'yes' }, { photoCountdown: 3, burstSeconds: 99 }]) {
+  for (const bad of [
+    { photoCountdown: 7 },
+    { burstIntervalMs: 50 },
+    { burstSeconds: 0 },
+    { photoMode: 'video' },
+    { photoFlash: 'yes' },
+    { photoCountdown: 3, burstSeconds: 99 },
+    { photoSkin: 4 },
+    { photoShape: 'high' },
+  ]) {
     assert((await api('POST', '/api/settings', bad)).status === 400, `不合規的拍照設定應該被擋下：${JSON.stringify(bad)}`);
   }
   assert((await state()).settings.photoCountdown === 5, '有一項不對時，其他項也不能改到');
-  step('拍照設定的預設值（單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒），擋下不合規的設定');
+  step('拍照設定的預設值（單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒、美顏關），擋下不合規的設定');
 
   // 舊版 App（沒有拍照功能）的手機要略過，其他手機照拍
   const old = start('phone-old', ['tools/fake-phone.ts', '--model', 'Smoke Old', '--server', BASE, '--encoder', 'libx264', '--no-photo'], { RECORDER_DATA_DIR: dataDir });
@@ -555,6 +570,29 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   await ok('POST', '/api/record/stop', {});
   await waitFor('錄影傳完', async () => (await state()).files.every((f: any) => f.state === 'ready' || f.state === 'failed'), 30_000);
   step('錄影中的手機不能拍照');
+
+  // 美顏：支援的手機收到數值，照片標成美顏；美顏失敗的手機存原圖，回報失敗幾張；關掉之後不再美顏
+  const failing = start('phone-beauty', ['tools/fake-phone.ts', '--model', 'Smoke Beauty', '--server', BASE, '--encoder', 'libx264', '--beauty-fail'], {
+    RECORDER_DATA_DIR: dataDir,
+  });
+  const failDevice = await waitFor('美顏會失敗的手機上線', async () => (await state()).devices.find((d: any) => d.model === 'Smoke Beauty' && d.online && d.status.cameraReady));
+  const featured = (await state()).devices.filter((d: any) => [...ids, failDevice.id].includes(d.id));
+  assert(featured.length === 3 && featured.every((d: any) => d.features.includes('beauty')), '三支模擬手機都應該回報支援美顏');
+  await ok('POST', '/api/settings', { photoMode: 'single', photoCountdown: 0, photoSkin: 2, photoShape: 1 });
+  const pretty = await ok('POST', '/api/photo/start', { deviceIds: [...ids, failDevice.id] });
+  for (const e of await group(pretty.groupId, 3)) {
+    assert(e.beauty?.skin === 2 && e.beauty?.shape === 1, `${e.name} 應該標成美顏（磨皮美白「中」、瘦臉大眼「輕」）：${JSON.stringify(e.beauty)}`);
+    const shouldFail = e.deviceId === failDevice.id;
+    assert(shouldFail ? e.beautyFailed === 1 : e.beautyFailed === undefined, `${e.name} 回報的美顏失敗張數不對：${e.beautyFailed}`);
+  }
+  await ok('POST', '/api/settings', { photoSkin: 0, photoShape: 0 });
+  const plain = await ok('POST', '/api/photo/start', { deviceIds: [ids[0]] });
+  const [plainEntry] = await group(plain.groupId, 1);
+  assert(plainEntry.beauty === undefined && plainEntry.beautyFailed === undefined, `關掉美顏後拍的照片不應該標成美顏：${JSON.stringify(plainEntry)}`);
+  failing.kill();
+  await waitFor('美顏會失敗的手機離線', async () => !(await state()).devices.find((d: any) => d.id === failDevice.id)?.online, 15_000);
+  await ok('POST', `/api/devices/${failDevice.id}/remove`, {});
+  step('美顏：磨皮美白「中」、瘦臉大眼「輕」時三支手機的照片都標成美顏，美顏失敗的那支存原圖並回報 1 張；關掉後不再美顏');
 
   // 上傳的驗證：照片要帶對的 token、SHA-256、編號，而且是 JPEG；同一張重傳照樣成功
   const target = singles.find((e: any) => e.deviceId === ids[0]);

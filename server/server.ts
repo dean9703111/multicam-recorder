@@ -12,6 +12,7 @@ import { localReleaseApk } from './app-download.ts';
 import { fromDashboard, HttpError, isLoopback, readJson, sendFile, sendJson } from './http.ts';
 import { currentLang, joinList, LANG_SETTINGS, m, parseLang, PHONE_ERRORS, PHOTO_ERRORS, setDefaultLang, systemLang, withLang, type Lang, type LangSetting } from './i18n.ts';
 import {
+  BEAUTY_LEVELS,
   BURST_INTERVALS,
   BURST_MAX_SIZE,
   BURST_SECONDS,
@@ -323,9 +324,14 @@ function onDeviceMessage(d: Device, l: Live, m: DeviceMessage): void {
         e.height = m.height;
       }
       if (m.orientation === 'portrait' || m.orientation === 'landscape') e.orientation = m.orientation;
+      if (isNumber(m.beautyFailed) && m.beautyFailed > 0) e.beautyFailed = Math.min(e.count, Math.floor(m.beautyFailed));
       settlePhoto(e);
       save();
-      logEvent('photo.done', { name: d.name, photo: e.name, taken: e.taken, count: e.count, received: e.photos.length });
+      logEvent(
+        'photo.done',
+        { name: d.name, photo: e.name, taken: e.taken, count: e.count, received: e.photos.length, beautyFailed: e.beautyFailed },
+        e.beautyFailed ? 'warn' : 'info',
+      );
       break;
     }
     case 'photoFailed': {
@@ -625,6 +631,7 @@ function uniqueFolder(dir: string, name: string): string {
 
 // 拍照：單張或連拍照設定（db.settings 的 photoMode 等），每台手機在同一個電腦時間開始倒數、拍第一張。
 // 錄影中、正在拍照、相機沒開、App 太舊（沒有 photo 功能）的手機略過，回傳略過的原因。
+// 開了美顏時，只送給支援的手機（features 含 beauty）；不支援的照拍，照片不美顏（控制台的拍照選單會先寫出是哪幾台）。
 function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string } {
   const project = currentProject();
   if (!project) throw new HttpError(409, m('rec.needProject'), { needProject: true });
@@ -650,6 +657,7 @@ function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string 
   const captureAt = firstShotAt(startAt, plan);
   const created = targets.map((d) => {
     const burst = plan.mode === 'burst';
+    const beauty = plan.beauty && live.get(d.id)?.features.includes('beauty') ? plan.beauty : undefined;
     const name = burst
       ? uniqueFolder(project.dir, burstFolderBase(stamp(captureAt), fileSafe(d.name)))
       : uniqueName(project.dir, `${singleBase(stamp(captureAt), fileSafe(d.name))}.jpg`);
@@ -668,16 +676,38 @@ function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string 
       intervalMs: plan.intervalMs,
       photos: [],
       state: 'capturing',
+      ...(beauty ? { beauty: { skin: db.settings.photoSkin, shape: db.settings.photoShape } } : {}),
     };
     db.photos.push(e);
-    return { d, e };
+    return { d, e, beauty };
   });
   // 先存檔再通知手機：電腦萬一當掉，重開後還認得這幾組，手機補傳才不會被拒絕
   saveNow();
-  for (const { d, e } of created) {
-    send(d.id, { type: 'photo', photoId: e.id, groupId, mode: plan.mode, fileName: e.name, startAt, countdownSec: plan.countdownSec, count: plan.count, intervalMs: plan.intervalMs, flash: plan.flash, ...size });
+  for (const { d, e, beauty } of created) {
+    send(d.id, {
+      type: 'photo',
+      photoId: e.id,
+      groupId,
+      mode: plan.mode,
+      fileName: e.name,
+      startAt,
+      countdownSec: plan.countdownSec,
+      count: plan.count,
+      intervalMs: plan.intervalMs,
+      flash: plan.flash,
+      ...size,
+      ...(beauty ? { beauty } : {}),
+    });
   }
-  logEvent('photo.start', { phones: targets.map((d) => d.name).join(','), mode: plan.mode, countdown: plan.countdownSec, count: plan.count, intervalMs: plan.intervalMs || undefined });
+  logEvent('photo.start', {
+    phones: targets.map((d) => d.name).join(','),
+    mode: plan.mode,
+    countdown: plan.countdownSec,
+    count: plan.count,
+    intervalMs: plan.intervalMs || undefined,
+    beauty: plan.beauty ? `skin ${db.settings.photoSkin} / shape ${db.settings.photoShape}` : undefined,
+    noBeauty: plan.beauty ? created.filter((x) => !x.beauty).map((x) => x.d.name).join(',') || undefined : undefined,
+  });
   changed();
   return { skipped, groupId };
 }
@@ -1084,7 +1114,15 @@ function snapshot() {
         receivedBytes: f.state === 'ready' ? f.size : receivedBytes(f),
       })),
     // 拍照的選項，和目前專案的照片（每一張只送編號和拍攝時間，控制台用 /photo/:id/:index 看）
-    photoOptions: { modes: PHOTO_MODES, countdowns: PHOTO_COUNTDOWNS, intervals: BURST_INTERVALS, seconds: BURST_SECONDS, maxPhotos: MAX_PHOTOS, burstMax: BURST_MAX_SIZE },
+    photoOptions: {
+      modes: PHOTO_MODES,
+      countdowns: PHOTO_COUNTDOWNS,
+      intervals: BURST_INTERVALS,
+      seconds: BURST_SECONDS,
+      maxPhotos: MAX_PHOTOS,
+      burstMax: BURST_MAX_SIZE,
+      beautyLevels: BEAUTY_LEVELS,
+    },
     photos: db.photos
       .filter((e) => e.projectId === db.settings.projectId)
       .map(({ errorCode, errorParams, photos, ...e }) => ({
@@ -1819,7 +1857,7 @@ setInterval(() => {
   }
   // 拍完一分鐘還沒回報（例如手機斷線了）就不再等；手機連回來回報、補傳照片時會恢復
   for (const e of db.photos) {
-    if (e.state !== 'capturing' || now < reportDeadline(e.captureAt, e.count, e.intervalMs)) continue;
+    if (e.state !== 'capturing' || now < reportDeadline(e.captureAt, e.count, e.intervalMs, !!e.beauty)) continue;
     e.state = 'failed';
     setPhotoError(e, 'photoError.noResponse');
     save();

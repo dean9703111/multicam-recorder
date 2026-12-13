@@ -49,6 +49,8 @@ const { values: args } = parseArgs({
     'offline-for': { type: 'string', default: '10000' },
     'no-photo': { type: 'boolean', default: false },
     'no-flash': { type: 'boolean', default: false },
+    'no-beauty': { type: 'boolean', default: false }, // 不支援美顏（例如舊版 App、沒有 ARM 程式庫的手機）
+    'beauty-fail': { type: 'boolean', default: false }, // 美顏每一張都失敗，存原圖
   },
 });
 
@@ -140,7 +142,7 @@ function connect(): void {
   socket.on('open', () => {
     log('已連線');
     const camera = { facePriority: true, lockExposure: true, exposureRange: [-2, 2] as [number, number], exposureStep: 1 / 3, manualWhiteBalance: !args['no-manual-wb'], flash: !args['no-flash'] };
-    const features = ['preview', 'zoom', 'audio', 'cameraControls', ...(args['no-photo'] ? [] : ['photo'])];
+    const features = ['preview', 'zoom', 'audio', 'cameraControls', ...(args['no-photo'] ? [] : ['photo']), ...(args['no-photo'] || args['no-beauty'] ? [] : ['beauty'])];
     socket.send(JSON.stringify({ type: 'hello', model, appVersion: 'fake-1', features, camera, lang: args.lang } satisfies DeviceMessage));
     for (const m of outbox.splice(0)) socket.send(JSON.stringify(m));
     bestRtt = Infinity;
@@ -472,6 +474,7 @@ interface Shoot {
   taken: number;
   width: number;
   height: number;
+  beauty: boolean; // 電腦要求美顏（模擬手機不真的處理畫面，只照實回報）
 }
 
 interface PhotoJob {
@@ -504,7 +507,7 @@ function startPhoto(m: Extract<ServerMessage, { type: 'photo' }>): void {
     return;
   }
   const [width, height] = photoDims(m.width, m.height);
-  const s: Shoot = { photoId: m.photoId, timers: [], taken: 0, width, height };
+  const s: Shoot = { photoId: m.photoId, timers: [], taken: 0, width, height, beauty: !!m.beauty };
   shoot = s;
   // 先把每一張都產生好（像相機的感光元件一直在出畫面），時間到了才算拍到。產生時不用 -re，不必照實際時間慢慢跑
   fs.mkdirSync(path.dirname(photoFile(m, 0)), { recursive: true });
@@ -522,7 +525,9 @@ function startPhoto(m: Extract<ServerMessage, { type: 'photo' }>): void {
   });
   const first = m.startAt + m.countdownSec * 1000;
   const flash = m.flash && !args['no-flash'] ? '，每秒閃一下手電筒提醒' : '';
-  log(m.mode === 'burst' ? `倒數 ${m.countdownSec} 秒後連拍 ${m.count} 張（每 ${m.intervalMs / 1000} 秒）${flash}` : `倒數 ${m.countdownSec} 秒後拍照${flash}`);
+  const b = m.beauty;
+  const beauty = b ? `，美顏（磨皮 ${b.smoothing}、美白 ${b.whiteness}、瘦臉 ${b.thinFace}、大眼 ${b.bigEye}）` : '';
+  log(m.mode === 'burst' ? `倒數 ${m.countdownSec} 秒後連拍 ${m.count} 張（每 ${m.intervalMs / 1000} 秒）${flash}${beauty}` : `倒數 ${m.countdownSec} 秒後拍照${flash}${beauty}`);
   for (let i = 0; i < m.count; i++) {
     const at = first + i * m.intervalMs;
     s.timers.push(
@@ -547,8 +552,9 @@ function startPhoto(m: Extract<ServerMessage, { type: 'photo' }>): void {
 function finishPhoto(s: Shoot): void {
   for (const t of s.timers) clearTimeout(t);
   if (shoot === s) shoot = undefined;
-  sendMsg({ type: 'photoDone', photoId: s.photoId, taken: s.taken, width: s.width, height: s.height, orientation });
-  log(`拍完了，${s.taken} 張（${s.width}×${s.height}）`);
+  const beautyFailed = s.beauty && args['beauty-fail'] ? s.taken : undefined;
+  sendMsg({ type: 'photoDone', photoId: s.photoId, taken: s.taken, width: s.width, height: s.height, orientation, ...(beautyFailed ? { beautyFailed } : {}) });
+  log(`拍完了，${s.taken} 張（${s.width}×${s.height}）${beautyFailed ? `，美顏失敗 ${beautyFailed} 張，存原圖` : ''}`);
 }
 
 // 還沒拍第一張就整組取消；連拍到一半就停在那裡，已經拍到的照樣傳

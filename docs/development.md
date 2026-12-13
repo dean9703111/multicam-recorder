@@ -33,7 +33,10 @@
 - 每台手機從送出 capture 到開始曝光的延遲不一樣：倒數時先送幾個只到預覽的 capture 量出延遲，拍的時候提早這麼多送出；實際拍到的時間用感光元件的時間戳記（`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`）換算，放在 `X-Taken-At` 回報，控制台會顯示每台差多少。
 - 控制台上「哪台手機現在能錄、能拍」「頂列的按鈕按不了是因為正在拍照還是錄影」「拍照進行到哪」這些規則在 [`server/public/capture.js`](../server/public/capture.js)（純函式，`npm run test:capture` 驗證）。拍照中頂列的拍照鈕原地變成同樣大小的取消鈕（兩種字疊在同一顆按鈕裡），進度寫在拍照設定下面，頂列才不會變寬、換行；`Esc` 也能取消。手機都在拍照或錄影時按 `P`、`R`，只跳一則提醒說原因。
 - 拍照中不能開始錄影、錄影中不能拍照（電腦和 App 都會擋）。取消時還沒拍的就不拍，已經拍到的照常傳完。電腦不認得的照片（例如在電腦上刪掉）留在手機上，可以存到手機的「相片／MultiCamRecorder」。
-- 模擬手機也會拍照（用 ffmpeg 產生測試圖），`--no-photo` 模擬還不會拍照的舊版 App，`--no-flash` 模擬沒有閃光燈的手機。
+- 美顏只套用在照片：磨皮美白、瘦臉大眼各分關、輕、中、強，每一級的數值在 [`server/photo.ts`](../server/photo.ts) 的 `SKIN_LEVELS`、`SHAPE_LEVELS`，電腦把數值放在 `photo.beauty` 送給回報 `beauty` 的手機，要微調不用改 App。App 用 [GPUPixel 1.3.1](../android/app/libs/README.md)（Apache-2.0，`app/libs/` 裡的 AAR，只有 ARM 的程式庫）在寫照片的執行緒裡處理每一張（[`Beauty.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/Beauty.kt)）：照 EXIF 轉正 → 磨皮美白 → 找到臉才瘦臉大眼 → 用相機一樣的畫質重新壓成 JPEG，拍攝時間等 EXIF 照抄。相機、錄影和即時畫面都不經過這裡。
+- 美顏後的畫面會和原圖比（[`BeautyMath.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/BeautyMath.kt) 的 `check`，取 24×24 個點的亮度）：差太多（例如 GPU 算出整張黑的）就存原圖，上下顛倒就翻回來。任何一步失敗（程式庫載不進來、記憶體不夠）也存原圖，`photoDone` 的 `beautyFailed` 回報幾張，控制台的照片清單會寫「美顏失敗，存的是原圖」。不支援的手機照拍、不美顏，拍照選單會寫出是哪幾台。
+- 模擬手機也會拍照（用 ffmpeg 產生測試圖），`--no-photo` 模擬還不會拍照的舊版 App，`--no-flash` 模擬沒有閃光燈的手機，`--no-beauty` 模擬不支援美顏的 App，`--beauty-fail` 模擬美顏每一張都失敗。模擬手機不真的處理畫面，只照實回報。
+- GPUPixel 只能在真的手機上試：Windows ARM 的電腦跑不了 Android 模擬器，x86 的模擬器也沒有 GPUPixel 的程式庫（App 會當成不支援美顏）。換 GPUPixel 版本的步驟寫在 [`app/libs/README.md`](../android/app/libs/README.md)。
 
 ## 尚未發布版本的 App 更新
 
@@ -116,10 +119,12 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 
 - `npm run typecheck`：型別檢查。
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
-- `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化。
-- `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒標籤什麼時候顯示、看連拍時的按鍵。
+- `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化，美顏每一級的數值和設定檢查。
+- `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒和美顏標籤什麼時候顯示、哪幾台不支援美顏、看連拍時的按鍵。
+- `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的）。
 - `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 20 秒：
-  - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定和閃光提醒都開著。
+  - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著。
+  - 在拍照選單設定美顏的兩項等級，頂列出現「美顏」標籤，選單寫出不支援美顏的手機；拍下的照片只有支援的那台標成美顏。
   - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
   - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
   - 看連拍時上一張、下一張至少 28×28，方向鍵、`Home`、`End` 能換張，到頭尾時焦點不會跑掉。
@@ -203,7 +208,9 @@ server/                    電腦端（Node.js 24 直接執行 TypeScript，不�
   i18n.ts                  伺服器送出的文字（錯誤訊息、配對網頁、終端機），繁體中文和英文
   public/                  網頁控制台（Preact + htm，不用打包），文字在 public/i18n.js
 android/app/src/main/
-  kotlin/.../CameraRecorder.kt     Camera2 預覽與錄影、變焦、對焦和曝光鎖定、選擇麥克風、音量
+  kotlin/.../CameraRecorder.kt     Camera2 預覽與錄影、拍照、變焦、對焦和曝光鎖定、選擇麥克風、音量
+  kotlin/.../Beauty.kt             拍照美顏（GPUPixel）：存檔之前磨皮美白、瘦臉大眼，失敗就存原圖
+  kotlin/.../BeautyMath.kt         美顏的純計算：數值範圍、EXIF 方向、美顏後的畫面檢查（單元測試在 app/src/test/）
   kotlin/.../ServerLink.kt         和電腦的 WebSocket 連線、對時、送即時畫面
   kotlin/.../Uploader.kt           邊錄邊傳、驗證、補傳；電腦不認得的影片交給 Store.orphans
   kotlin/.../Store.kt              App 自己的存檔：配對資料、還沒傳完的影片、沒傳到電腦的影片
@@ -213,6 +220,7 @@ android/app/src/main/
   res/layout/overlay.xml           橫拿時的狀態列；直拿的在 layout-port/
   res/layout/camera_toolbar.xml    直拿／橫拿共用的右下工具列，圖示與背景在 drawable/
   res/values/strings.xml           App 的文字（英文）；繁體中文在 values-b+zh+Hant/，直拿時的短字在 values-port/、values-b+zh+Hant-port/
+android/app/libs/                  第三方程式庫：GPUPixel 的 AAR、授權和來源說明（README.md）
 tools/
   fake-phone.ts            模擬手機，也是通訊格式的參考實作
   smoke-test.ts            端對端測試，CI 在三種作業系統上跑

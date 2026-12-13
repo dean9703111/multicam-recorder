@@ -3,6 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BEAUTY_GRACE_PER_PHOTO_MS,
+  BEAUTY_LEVELS,
+  beautyOn,
+  beautyParams,
   BURST_INTERVALS,
   BURST_MAX_SIZE,
   BURST_SECONDS,
@@ -25,8 +29,16 @@ import {
 
 const settings = (patch = {}) => ({ ...DEFAULT_PHOTO_SETTINGS, ...patch });
 
-test('預設是單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒開', () => {
-  assert.deepEqual(DEFAULT_PHOTO_SETTINGS, { photoMode: 'single', photoCountdown: 5, burstIntervalMs: 100, burstSeconds: 5, photoFlash: true });
+test('預設是單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒開、美顏關', () => {
+  assert.deepEqual(DEFAULT_PHOTO_SETTINGS, {
+    photoMode: 'single',
+    photoCountdown: 5,
+    burstIntervalMs: 100,
+    burstSeconds: 5,
+    photoFlash: true,
+    photoSkin: 0,
+    photoShape: 0,
+  });
   // 預設值本身要是選項裡的值，控制台才選得到
   assert.ok(PHOTO_COUNTDOWNS.includes(DEFAULT_PHOTO_SETTINGS.photoCountdown));
   assert.ok(BURST_INTERVALS.includes(DEFAULT_PHOTO_SETTINGS.burstIntervalMs));
@@ -67,9 +79,11 @@ test('倒數完才拍第一張，之後照間隔排', () => {
   assert.deepEqual(shotTimes(startAt, photoPlan(settings({ photoCountdown: 0 }))), [startAt]);
 });
 
-test('等手機回報的期限是最後一張的時間再加一分鐘', () => {
+test('等手機回報的期限是最後一張的時間再加一分鐘；有美顏時每張再多 1 秒（存檔前要先處理）', () => {
   assert.equal(reportDeadline(10_000, 50, 100), 10_000 + 4900 + PHOTO_REPORT_GRACE_MS);
   assert.equal(reportDeadline(10_000, 1, 0), 10_000 + PHOTO_REPORT_GRACE_MS);
+  assert.equal(reportDeadline(10_000, 50, 100, true), 10_000 + 4900 + PHOTO_REPORT_GRACE_MS + 50 * BEAUTY_GRACE_PER_PHOTO_MS);
+  assert.equal(reportDeadline(10_000, 1, 0, true), 10_000 + PHOTO_REPORT_GRACE_MS + BEAUTY_GRACE_PER_PHOTO_MS);
 });
 
 test('照片大小：單張照錄影規格，連拍不超過 1080p', () => {
@@ -140,6 +154,52 @@ test('狀態：照片和「拍完了」誰先到都可以', () => {
   assert.equal(settledState('failed', undefined, 3), 'failed');
   assert.equal(settledState('failed', 50, 3), 'uploading');
   assert.equal(settledState('failed', 50, 50), 'ready');
+});
+
+test('美顏：兩項都關時不送給手機，照片照原樣存', () => {
+  assert.equal(beautyOn(settings()), false);
+  assert.equal(beautyParams(settings()), undefined);
+  assert.equal(photoPlan(settings()).beauty, undefined);
+});
+
+test('美顏：每一級的數值越來越強，只開一項時另一項是 0', () => {
+  const skin = BEAUTY_LEVELS.slice(1).map((n) => beautyParams(settings({ photoSkin: n })));
+  const shape = BEAUTY_LEVELS.slice(1).map((n) => beautyParams(settings({ photoShape: n })));
+  for (let i = 1; i < 3; i++) {
+    assert.ok(skin[i].smoothing > skin[i - 1].smoothing && skin[i].whiteness > skin[i - 1].whiteness, `磨皮美白第 ${i + 1} 級要比第 ${i} 級強`);
+    assert.ok(shape[i].thinFace > shape[i - 1].thinFace && shape[i].bigEye > shape[i - 1].bigEye, `瘦臉大眼第 ${i + 1} 級要比第 ${i} 級強`);
+  }
+  for (const p of skin) assert.ok(p.thinFace === 0 && p.bigEye === 0, '只開磨皮美白時不變形');
+  for (const p of shape) assert.ok(p.smoothing === 0 && p.whiteness === 0, '只開瘦臉大眼時不磨皮');
+});
+
+test('美顏：數值都在手機接受的範圍裡（手機會再限制一次，超過的會被砍掉）', () => {
+  for (const photoSkin of BEAUTY_LEVELS) {
+    for (const photoShape of BEAUTY_LEVELS) {
+      const p = beautyParams(settings({ photoSkin, photoShape }));
+      if (!photoSkin && !photoShape) continue;
+      assert.ok(p.smoothing >= 0 && p.smoothing <= 1 && p.whiteness >= 0 && p.whiteness <= 1, '磨皮、美白在 0–1');
+      assert.ok(p.thinFace >= 0 && p.thinFace <= 0.0625, '瘦臉不超過 GPUPixel 範例的最大值');
+      assert.ok(p.bigEye >= 0 && p.bigEye <= 0.25, '大眼不超過 GPUPixel 範例的最大值');
+    }
+  }
+});
+
+test('美顏：拍照計畫帶著數值，單張和連拍都套用', () => {
+  const on = { photoSkin: 2, photoShape: 1 };
+  assert.deepEqual(photoPlan(settings(on)).beauty, beautyParams(on));
+  assert.deepEqual(photoPlan(settings({ ...on, photoMode: 'burst' })).beauty, beautyParams(on));
+});
+
+test('美顏的設定檢查：只收 0–3，其他欄位照樣能一起改', () => {
+  assert.deepEqual(checkPhotoSettings({ photoSkin: 3, photoShape: 0 }), { patch: { photoSkin: 3, photoShape: 0 } });
+  for (const bad of [4, -1, 1.5, '2', true, null]) {
+    const r = checkPhotoSettings({ photoSkin: bad });
+    assert.equal(r.error?.key, 'settings.badPhoto', `photoSkin ${JSON.stringify(bad)} 應該被擋下`);
+    assert.equal(r.error.params.field, 'photoSkin');
+    assert.equal(checkPhotoSettings({ photoShape: bad }).error?.params.field, 'photoShape');
+  }
+  assert.deepEqual(checkPhotoSettings({ photoCountdown: 3, photoShape: 9 }).patch, {}, '有一項不對就整組都不改');
 });
 
 test('只收 JPEG', () => {

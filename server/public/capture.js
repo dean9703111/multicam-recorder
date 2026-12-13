@@ -54,6 +54,12 @@ export function photoStatus(entries, t) {
 // 「閃光提醒」只在倒數時閃手電筒，不倒數就不會閃，頂列也不顯示這個標籤
 export const flashCueOn = (settings) => !!settings.photoFlash && settings.photoCountdown > 0;
 
+// 有開美顏（磨皮美白或瘦臉大眼其中一項）：頂列的拍照設定顯示「美顏」標籤
+export const beautyOn = (settings) => settings.photoSkin > 0 || settings.photoShape > 0;
+
+// 某一台手機拍照時，照片會不會美顏：有開美顏，手機的 App 也支援（舊版 App、沒有 ARM 程式庫的手機不支援）
+export const beautyMissing = (settings, device) => beautyOn(settings) && device.features.includes('photo') && !device.features.includes('beauty');
+
 // 看連拍照片時按鍵換張：← → 上一張、下一張，Home、End 第一張、最後一張。回傳要換到第幾張（從 0 算），
 // 不是這幾個鍵、或已經在頭尾換不了時回傳 null
 export function stepByKey(key, pos, count) {

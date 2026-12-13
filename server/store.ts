@@ -98,6 +98,8 @@ export interface PhotoEntry {
   width?: number; // 照片的寬高（直拿時是直的）
   height?: number;
   orientation?: Orientation;
+  beauty?: { skin: number; shape: number }; // 這組照片用的美顏等級（沒開美顏、或手機不支援時沒有）
+  beautyFailed?: number; // 手機回報美顏失敗、存原圖的張數
   errorCode?: string; // i18n.ts 的 photoError.*
   errorParams?: Record<string, string>;
 }

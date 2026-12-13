@@ -60,4 +60,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     // 掃 QR Code 用 Google Play 服務內建的掃描畫面，不用自己處理相機
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // 拍照美顏（磨皮美白、瘦臉大眼）：GPUPixel 1.3.1，Apache-2.0。來源、雜湊值和授權在 libs/README.md
+    implementation(files("libs/gpupixel-1.3.1.aar"))
+
+    // 單元測試（app/src/test）：不用手機的純計算，例如美顏的數值和畫面檢查
+    testImplementation("junit:junit:4.13.2")
 }

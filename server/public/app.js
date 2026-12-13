@@ -1,7 +1,7 @@
 import { html, render, useEffect, useLayoutEffect, useRef, useState } from '/vendor/preact-htm.js';
 import { samplePixels, difference, matchControls } from '/color-match.js';
 import { getLang, listJoin, resolveLang, setLang, tr } from '/i18n.js';
-import { busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
+import { beautyMissing, beautyOn, busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
 
 // 介面文字都在 i18n.js；這裡的 tr(key) 依目前的語言取字
 const stateLabel = (s) => tr(`state.${s}`);
@@ -120,6 +120,7 @@ function photoNotes(state) {
   for (const d of state.devices.filter((x) => x.online)) {
     if (!d.features.includes('photo')) notes.push(tr('photo.oldApp', { name: d.name }));
     else if (flashCueOn(state.settings) && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
+    if (beautyMissing(state.settings, d)) notes.push(tr('photo.noBeauty', { name: d.name }));
   }
   return notes;
 }
@@ -1397,6 +1398,17 @@ function PhotoOverlay({ e, t }) {
   </div>`;
 }
 
+// 拍照設定按鈕上的小標籤：寬螢幕寫字，頂列放不下時只留圖示（style.css 的 @media；字還在，螢幕閱讀器念得到，滑過去也看得到）
+const TAG_ICONS = {
+  flash: 'M13.5 2 5 13.5h6L10 22l9-12h-6.2z', // 閃電
+  beauty: 'M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z', // 閃亮
+};
+function IconTag({ icon, text }) {
+  return html`<span class="picker-tag icon-tag" title=${text}>
+    <svg class="tag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=${TAG_ICONS[icon]} /></svg><span class="tag-text">${text}</span>
+  </span>`;
+}
+
 // 拍照設定：頂列的按鈕寫出單張或連拍、倒數幾秒，選單裡改了馬上跟著變。拍照中也可以改，下一次才套用。
 // 按鈕下面那行平常是說明；拍照中改成倒數或連拍進度（頂列的拍照鈕換成同樣大小的取消鈕，頂列才不會變寬、換行），
 // 每台都在錄影時寫「停止錄影後才能拍照」
@@ -1414,7 +1426,8 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
       <span class="picker-value">
         ${burst ? tr('photo.burstValue', { n: count }) : tr('photo.singleValue')}<small>${s.photoCountdown ? tr('photo.countdownShort', { n: s.photoCountdown }) : tr('photo.noCountdown')}</small>
       </span>
-      ${flashCueOn(s) && html`<span class="picker-tag">${tr('photo.tag.flash')}</span>`}
+      ${flashCueOn(s) && html`<${IconTag} icon="flash" text=${tr('photo.tag.flash')} />`}
+      ${beautyOn(s) && html`<${IconTag} icon="beauty" text=${tr('photo.tag.beauty')} />`}
       <span class="caret" aria-hidden="true"></span>
     </button>
     ${status
@@ -1465,6 +1478,25 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
         />
         <p class="menu-hint">${tr('photo.burstHint', { n: count, size: `${o.burstMax.height}p` })}</p>
       </div>`}
+      <div class="spec-group">
+        <div class="menu-title">${tr('photo.skin')}</div>
+        <${Segmented}
+          name="photoSkin"
+          label=${tr('photo.skin')}
+          value=${s.photoSkin}
+          options=${o.beautyLevels.map((n) => ({ value: n, label: tr(`photo.level.${n}`) }))}
+          onChange=${(n) => set({ photoSkin: n })}
+        />
+        <div class="menu-title">${tr('photo.shape')}</div>
+        <${Segmented}
+          name="photoShape"
+          label=${tr('photo.shape')}
+          value=${s.photoShape}
+          options=${o.beautyLevels.map((n) => ({ value: n, label: tr(`photo.level.${n}`) }))}
+          onChange=${(n) => set({ photoShape: n })}
+        />
+        <p class="menu-hint">${tr('photo.beautyHint')}</p>
+      </div>
       <div class="spec-group">
         <div class="menu-title">${tr('photo.reminder')}</div>
         <${Switch}
@@ -1522,6 +1554,10 @@ function PhotoItem({ e, state, t, selected, onView, onTrash }) {
       <span class="clip-meta">
         <span class=${`chip ${PHOTO_CHIP[e.state]}`}>${tr(`photoState.${e.state}`)}</span>
         <span>${detail}</span>
+        ${e.beauty &&
+        html`<span class=${`photo-tag ${e.beautyFailed ? 'warn' : ''}`}>
+          ${e.beautyFailed ? tr('photoItem.beautyFailed', { n: e.beautyFailed, burst }) : tr('photoItem.beauty')}
+        </span>`}
         ${sync && html`<span class="clip-sync">${sync}</span>`}
       </span>
     </button>

@@ -82,7 +82,7 @@ class ServerLink(private val store: Store, private val listener: Listener, priva
         connected = true
         socket.send(
             JSONObject().put("type", "hello").put("model", Build.MODEL).put("appVersion", APP_VERSION)
-                .put("features", JSONArray(listOf("preview", "zoom", "audio", "cameraControls", "photo"))).put("camera", camera).put("lang", language()).toString(),
+                .put("features", JSONArray(FEATURES)).put("camera", camera).put("lang", language()).toString(),
         )
         while (outbox.isNotEmpty()) socket.send(outbox.removeFirst())
         bestRtt = Long.MAX_VALUE
@@ -142,5 +142,8 @@ class ServerLink(private val store: Store, private val listener: Listener, priva
     companion object {
         // 就是 build.gradle.kts 的 versionName，發佈新版時只要改那裡
         const val APP_VERSION = BuildConfig.VERSION_NAME
+
+        // 這支手機做得到的事，連上時在 hello 裡回報（server/protocol.ts）。美顏要有 GPUPixel 的 ARM 程式庫
+        val FEATURES = listOf("preview", "zoom", "audio", "cameraControls", "photo") + if (Beauty.supported) listOf("beauty") else emptyList()
     }
 }

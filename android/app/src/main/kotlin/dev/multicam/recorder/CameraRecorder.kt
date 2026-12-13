@@ -72,7 +72,8 @@ class CameraRecorder(private val context: Context, private val listener: Listene
 
     // 一次拍照（單張或連拍）。時間都是 SystemClock.uptimeMillis。
     // size：照片不超過的大小（橫的寬高）；orientation：照片要轉幾度（JPEG_ORIENTATION）；
-    // still：單張用拍照的畫質，連拍用錄影的設定才跟得上速度；fileFor：第幾張存到哪個檔案
+    // still：單張用拍照的畫質，連拍用錄影的設定才跟得上速度；fileFor：第幾張存到哪個檔案；
+    // processor：存檔之前的處理（美顏），沒有就照相機給的存
     class PhotoSpec(
         val size: Size,
         val count: Int,
@@ -83,14 +84,23 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         val orientation: Int,
         val still: Boolean,
         val fileFor: (Int) -> File,
+        val processor: PhotoProcessor? = null,
     )
 
+    // 照片存檔之前的處理（例如美顏），都在寫照片的執行緒呼叫，一次一張，不會卡住相機。
+    // prepare 在開始拍照時先跑（倒數和切換相機的時間裡做完，第一張才不會多等）；
+    // process 回傳處理好的 JPEG，失敗回傳 null，這一張就存相機給的原圖
+    interface PhotoProcessor {
+        fun prepare()
+        fun process(jpeg: ByteArray): ByteArray?
+    }
+
     // 都在主執行緒回報。每存好一張就 onShot；最後一定是 onDone 或 onFailed 其中一個。
-    // onDone 的 size 是轉正後的寬高；stoppedBy 是提早停下來的原因（例如 storageFull），照常拍完是 null。
-    // onFailed 的 code 照 server/protocol.ts 的 PhotoFailureCode
+    // onDone 的 size 是轉正後的寬高；stoppedBy 是提早停下來的原因（例如 storageFull），照常拍完是 null；
+    // processFailed 是處理（美顏）失敗、存了原圖的張數。onFailed 的 code 照 server/protocol.ts 的 PhotoFailureCode
     interface PhotoListener {
         fun onShot(index: Int, file: File, takenAtMs: Long)
-        fun onDone(taken: Int, size: Size, stoppedBy: String?)
+        fun onDone(taken: Int, size: Size, stoppedBy: String?, processFailed: Int)
         fun onFailed(code: String, detail: String?)
     }
 
@@ -100,6 +110,7 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         var inFlight = 0 // 已經送出、還沒拿到照片的
         var received = 0 // 拿到幾張，也是下一張照片的編號
         var saved = 0 // 存好幾張；寫入失敗就停，存好的一定是 0 到 saved - 1
+        var processFailed = 0 // 存好的照片裡，處理（美顏）失敗、存了原圖的張數
         var writing = 0
         @Volatile var writeFailed = false
         var stopped = false // 取消了，或空間不夠：不再拍下一張
@@ -663,11 +674,25 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         }
         val run = PhotoRun(spec, listener, reader, size)
         photo = run
+        spec.processor?.let { p -> writer.post { runCatching { p.prepare() } } }
         reader.setOnImageAvailableListener({ onImage(run, it) }, handler)
         createPhotoSession(run)
         // 保險：相機一直沒有回應（例如 session 建不起來也沒通知）也不要一直卡在拍照中，之後都不能錄影
         val deadline = maxOf(spec.firstUptimeMs, SystemClock.uptimeMillis()) + spec.count * spec.intervalMs + 15_000
-        handler.postAtTime({ if (photo === run && !run.finished) finishPhoto(run, "captureFailed", "camera didn't respond") }, deadline)
+        handler.postAtTime({ photoDeadline(run, savedBefore = -1) }, deadline)
+    }
+
+    // 時間到了還沒拍完就放棄。照片都拍了、只是還在存（美顏每張要多花一點時間）而且一直有進展時，再等 10 秒，
+    // 免得把存到一半的連拍丟掉；10 秒內一張都沒存好才放棄
+    private fun photoDeadline(run: PhotoRun, savedBefore: Int) {
+        if (photo !== run || run.finished) return
+        val shotsDone = run.stopped || run.next >= run.spec.count
+        if (shotsDone && run.writing > 0 && run.saved > savedBefore) {
+            val saved = run.saved
+            handler.postAtTime({ photoDeadline(run, saved) }, SystemClock.uptimeMillis() + 10_000)
+            return
+        }
+        finishPhoto(run, "captureFailed", "camera didn't respond")
     }
 
     // 電腦取消：還沒拍的不拍了，已經送出的等它拍完存好
@@ -848,13 +873,22 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         val file = run.spec.fileFor(index)
         run.writing++
         writer.post {
+            // 先處理（美顏），失敗就存原圖；runCatching 連記憶體不夠也接得住
+            var data = bytes
+            var processFailed = false
+            val processor = run.spec.processor
+            if (processor != null && !run.writeFailed) {
+                val processed = runCatching { processor.process(bytes) }.getOrNull()
+                if (processed != null) data = processed else processFailed = true
+            }
             // 照順序寫，一張寫不進去後面的都不寫，存好的照片才會連續編號
-            val error = if (run.writeFailed) IOException("stopped") else runCatching { writeJpeg(file, bytes) }.exceptionOrNull()
+            val error = if (run.writeFailed) IOException("stopped") else runCatching { writeJpeg(file, data) }.exceptionOrNull()
             if (error != null) run.writeFailed = true
             handler.post {
                 run.writing--
                 if (error == null && !run.finished) {
                     run.saved++
+                    if (processFailed) run.processFailed++
                     main.post { run.listener.onShot(index, file, takenAt) }
                 } else {
                     file.delete()
@@ -909,11 +943,12 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         torch = false
         if (run.session == null) runCatching { run.reader.close() } // 拍照的 session 沒建成，不會有 onClosed
         val saved = run.saved
+        val processFailed = run.processFailed
         val upright = if (run.spec.orientation % 180 == 90) Size(run.size.height, run.size.width) else run.size
         val stopped = run.stopped
         main.post {
             when {
-                saved > 0 -> run.listener.onDone(saved, upright, code)
+                saved > 0 -> run.listener.onDone(saved, upright, code, processFailed)
                 stopped && code == null -> run.listener.onFailed("cancelled", null)
                 else -> run.listener.onFailed(code ?: "captureFailed", detail)
             }

@@ -1,7 +1,7 @@
 // 控制台的錄影、拍照規則（server/public/capture.js）：哪台能錄、能拍，按不了時說什麼原因，拍照進度，閃光提醒標籤，看連拍時的按鍵
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { busyReason, canPhotoOn, canRecordOn, flashCueOn, photoPhase, photoStatus, stepByKey } from '../server/public/capture.js';
+import { beautyMissing, beautyOn, busyReason, canPhotoOn, canRecordOn, flashCueOn, photoPhase, photoStatus, stepByKey } from '../server/public/capture.js';
 
 const phone = (id, extra = {}) => ({ id, online: true, status: { cameraReady: true }, features: ['photo'], ...extra });
 const recording = (deviceId) => ({ deviceId, state: 'recording' });
@@ -81,6 +81,21 @@ test('the flash cue tag only shows when the phones will actually blink (flash on
   assert.equal(flashCueOn({ photoFlash: true, photoCountdown: 3 }), true);
   assert.equal(flashCueOn({ photoFlash: true, photoCountdown: 0 }), false);
   assert.equal(flashCueOn({ photoFlash: false, photoCountdown: 10 }), false);
+});
+
+test('the beauty tag shows when either skin or face shape retouching is on', () => {
+  assert.equal(beautyOn({ photoSkin: 0, photoShape: 0 }), false);
+  assert.equal(beautyOn({ photoSkin: 2, photoShape: 0 }), true);
+  assert.equal(beautyOn({ photoSkin: 0, photoShape: 1 }), true);
+});
+
+test('the photo menu names phones whose app cannot retouch, only while beauty is on', () => {
+  const on = { photoSkin: 1, photoShape: 0 };
+  const off = { photoSkin: 0, photoShape: 0 };
+  assert.equal(beautyMissing(on, phone('a', { features: ['photo'] })), true);
+  assert.equal(beautyMissing(on, phone('a', { features: ['photo', 'beauty'] })), false);
+  assert.equal(beautyMissing(off, phone('a', { features: ['photo'] })), false, '沒開美顏時不提');
+  assert.equal(beautyMissing(on, phone('a', { features: [] })), false, '不能拍照的手機已經有「App 太舊，不能拍照」，不再多提美顏');
 });
 
 test('arrow keys, Home and End step through a burst and stop at both ends', () => {

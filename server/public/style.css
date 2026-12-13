@@ -366,8 +366,21 @@ kbd {
 }
 
 .tool-icon,
-.tool-short {
+.tool-short,
+.tag-icon {
   display: none;
+}
+
+/* 拍照設定上的小標籤（閃光提醒、美顏）：寬螢幕寫字，頂列放不下時只留圖示 */
+.icon-tag {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tag-icon {
+  width: 14px;
+  height: 20px;
+  fill: currentColor;
 }
 
 .tool-icon {
@@ -835,6 +848,22 @@ kbd {
 
 .clip-sync {
   color: var(--faint);
+}
+
+/* 照片清單：這組照片有美顏；美顏失敗（存的是原圖）時是黃色 */
+.photo-tag {
+  padding: 0 6px;
+  border: 1px solid rgba(89, 194, 255, 0.5);
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.photo-tag.warn {
+  border-color: rgba(255, 176, 0, 0.5);
+  color: var(--amber);
 }
 
 .chip {
@@ -2270,12 +2299,30 @@ kbd {
 }
 
 /* 頂列在 1280 以上的寬度都排成一列，拍照中、錄影中也不換行（換行會讓下面的監看區整個往下跳）。
-   最寬的情況是專案名稱很長、兩個人像設定都開著、閃光提醒開著、英文、錄影中（tools/ui.test.mjs 用這個情況量）。
+   最寬的情況是專案名稱很長、兩個人像設定都開著、閃光提醒和美顏都開著、英文、錄影中（tools/ui.test.mjs 用這個情況量）。
    放不下時依序收：
+   0. 拍照設定上的「閃光提醒」「美顏」標籤只留圖示（字還在，螢幕閱讀器念得到，滑過去也看得到）
    1. 右邊的配對、設定、語言只留圖示（滑過去看得到名稱），專案名稱最多 140px（滑過去看得到全名）
    2. 按鈕上的快捷鍵小框（滑過按鈕看得到）
    3. 縮小間距，左上角的標誌（分頁標題還看得到名稱）
    4. 再縮一次間距，「連線 2/2 台」（每台手機上還看得到有沒有連上，斷線也會在頂列下方提醒） */
+@media (max-width: 1919px) {
+  .icon-tag {
+    padding: 0 4px;
+  }
+  .icon-tag .tag-icon {
+    display: block;
+  }
+  .icon-tag .tag-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 1799px) {
   .btn-tool {
     width: 36px;

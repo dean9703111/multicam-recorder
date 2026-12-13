@@ -46,6 +46,9 @@
 //   回 400 就重傳；回 404 不要再傳，照片留在手機上（可以存到手機的相簿）。已經傳過的再傳一次照樣回成功。
 //   錄影中、拍照中收到 photo 回 photoFailed busy。收到 photoCancel：還沒拍第一張就取消，回 photoFailed cancelled；
 //   連拍到一半就停下來，照樣送 photoDone（taken 是已經拍到的張數）。
+// - 美顏：features 含 beauty 的手機，電腦才會在 photo 裡帶 beauty（BeautyParams）。手機每一張拍好、存檔之前先美顏
+//   （照片轉正、磨皮美白，找到臉才瘦臉大眼），存的是美顏後的照片，像素已經轉正、不再靠 EXIF 的方向。
+//   某一張美顏失敗就存原圖，photoDone 的 beautyFailed 是失敗的張數。即時畫面和錄影都不美顏。
 
 export type Resolution = '2160p' | '1440p' | '1080p' | '720p';
 
@@ -142,13 +145,21 @@ export type FailureCode =
 // 拍照：single 單張、burst 連拍
 export type PhotoMode = 'single' | 'burst';
 
+// 拍照美顏（GPUPixel 的參數）：磨皮 smoothing、美白 whiteness 是 0–1；瘦臉 thinFace、大眼 bigEye 是臉型變形的幅度，0 是不變
+export interface BeautyParams {
+  smoothing: number;
+  whiteness: number;
+  thinFace: number;
+  bigEye: number;
+}
+
 // 手機回報拍照失敗的代碼：busy 正在錄影或拍照、cameraNotReady 相機還沒準備好、captureFailed 拍照失敗（detail 是系統的訊息）、
 // cancelled 還沒拍第一張就取消、storageFull 手機空間不夠
 export type PhotoFailureCode = 'busy' | 'cameraNotReady' | 'captureFailed' | 'cancelled' | 'storageFull';
 
 // 手機 → 電腦
 export type DeviceMessage =
-  // features：'preview'、'zoom'、'audio'；lang 是手機的語言（例如 zh-TW、en），電腦送給這支手機的訊息會用這個語言
+  // features：'preview'、'zoom'、'audio'、'cameraControls'、'photo'、'beauty'；lang 是手機的語言（例如 zh-TW、en），電腦送給這支手機的訊息會用這個語言
   | { type: 'hello'; model: string; appVersion: string; features?: string[]; camera?: CameraCapabilities; lang?: string }
   | { type: 'sync'; t0: number }
   | ({ type: 'status' } & DeviceStatus)
@@ -167,8 +178,8 @@ export type DeviceMessage =
   | { type: 'recordingStopped'; fileId: string; reason: StopReason; durationMs: number; size: number }
   // error 是給舊版電腦端看的說明文字；新版看 code 和 detail
   | { type: 'recordingFailed'; fileId: string; error: string; code?: FailureCode; detail?: string }
-  // 拍完了：taken 是實際拍到幾張；width、height 是照片的寬高（直拿時是直的寬高）
-  | { type: 'photoDone'; photoId: string; taken: number; width?: number; height?: number; orientation?: Orientation }
+  // 拍完了：taken 是實際拍到幾張；width、height 是照片的寬高（直拿時是直的寬高）；beautyFailed 是美顏失敗、存原圖的張數
+  | { type: 'photoDone'; photoId: string; taken: number; width?: number; height?: number; orientation?: Orientation; beautyFailed?: number }
   | { type: 'photoFailed'; photoId: string; code: PhotoFailureCode; detail?: string };
 
 // 電腦 → 手機
@@ -196,6 +207,7 @@ export type ServerMessage =
       flash: boolean;
       width: number;
       height: number;
+      beauty?: BeautyParams; // 有開美顏、手機也支援時才有
     }
   | { type: 'photoCancel'; photoId: string }
   | { type: 'error'; code: 'unpaired'; message: string };

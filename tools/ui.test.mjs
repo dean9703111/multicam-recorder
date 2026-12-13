@@ -15,9 +15,10 @@ import WebSocket from 'ws';
 const ROOT = path.join(import.meta.dirname, '..');
 const PORT = 19000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}`;
+// 直的那支是不支援美顏的 App（例如沒有 ARM 程式庫的手機），拍照選單要寫出它的照片不會美顏
 const PHONES = [
-  { model: 'UI Landscape', orientation: 'landscape' },
-  { model: 'UI Portrait', orientation: 'portrait' },
+  { model: 'UI Landscape', orientation: 'landscape', args: [] },
+  { model: 'UI Portrait', orientation: 'portrait', args: ['--no-beauty'] },
 ];
 // 頂列排成一列時大約 108px 高，換成兩列就超過 150px
 const ONE_ROW = 130;
@@ -25,8 +26,9 @@ const ONE_ROW = 130;
 const WIDTHS = [1280, 1366, 1440, 1536, 1600, 1680, 1800, 1920];
 // 比這個窄時，右邊的配對、設定、語言只留圖示（和 style.css 的 @media 一致）
 const ICON_TOOLS_BELOW = 1800;
-// 頂列最寬的情況：專案名稱很長、兩個人像設定和閃光提醒都開著（再加上英文、錄影中，在測試裡切換）
+// 頂列最寬的情況：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著（再加上英文、錄影中，在測試裡切換）
 const LONG_PROJECT = '2026 年度品牌形象影片拍攝計畫 第二部 客戶訪談';
+const WIDEST_PHOTO = { photoMode: 'single', photoCountdown: 3, photoFlash: true, photoSkin: 2, photoShape: 1 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const logs = [];
@@ -225,10 +227,12 @@ before(async () => {
   await waitFor('伺服器開好', () => fetch(`${BASE}/api/state`).then((r) => r.ok).catch(() => false));
   const recDir = path.join(tmp, '錄影'); // 中文路徑：Windows 上也要能用
   fs.mkdirSync(recDir);
-  await settings({ storageDir: recDir, resolution: '720p', language: 'zh-TW', photoMode: 'single', photoCountdown: 3, photoFlash: true, facePriority: true, lockExposure: true });
+  await settings({ storageDir: recDir, resolution: '720p', language: 'zh-TW', ...WIDEST_PHOTO, facePriority: true, lockExposure: true });
   await api('POST', '/api/projects', { name: LONG_PROJECT });
   PHONES.forEach((p, i) =>
-    start(`phone-${i + 1}`, ['tools/fake-phone.ts', '--model', p.model, '--orientation', p.orientation, '--server', BASE, '--encoder', 'libx264'], { RECORDER_DATA_DIR: dataDir }),
+    start(`phone-${i + 1}`, ['tools/fake-phone.ts', '--model', p.model, '--orientation', p.orientation, '--server', BASE, '--encoder', 'libx264', ...p.args], {
+      RECORDER_DATA_DIR: dataDir,
+    }),
   );
   await waitFor('兩支手機連上、相機開著', async () => (await serverState()).devices.filter((d) => d.online && d.status.cameraReady).length === 2, 60_000);
   await openBrowser();
@@ -237,7 +241,8 @@ before(async () => {
   await waitForPage(
     '控制台顯示兩台手機、最寬的頂列內容',
     `document.querySelectorAll('.bay').length === 2 && !!document.querySelector('.btn-photo:not(:disabled)') &&
-     document.querySelector('.project-picker')?.title === ${JSON.stringify(LONG_PROJECT)} && document.querySelectorAll('.spec-picker .picker-tag').length === 2`,
+     document.querySelector('.project-picker')?.title === ${JSON.stringify(LONG_PROJECT)} && document.querySelectorAll('.spec-picker .picker-tag').length === 2 &&
+     document.querySelectorAll('.photo-picker .picker-tag').length === 2`,
     30_000,
   );
 });
@@ -369,7 +374,7 @@ uiTest('taking a photo: monitors go live, Record greys out, P and R explain why,
 
 uiTest('the flash cue tag is hidden when no countdown is set, and the switch says why', async () => {
   await reset();
-  const tag = `!!document.querySelector('.photo-picker .picker-tag')`;
+  const tag = `[...document.querySelectorAll('.photo-picker .picker-tag')].some((t) => t.textContent.includes('閃光提醒'))`;
   await settings({ photoMode: 'single', photoFlash: true, photoCountdown: 0 });
   await waitForPage('不倒數時沒有閃光提醒標籤', `!${tag}`);
   await click('.photo-picker');
@@ -382,6 +387,55 @@ uiTest('the flash cue tag is hidden when no countdown is set, and the switch say
   assert.equal((await sw()).disabled, false);
   await press('Escape');
   await waitForPage('選單關掉', `!document.querySelector('.spec-menu [role=switch]')`);
+});
+
+uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot retouch are named, and photos are labeled', async () => {
+  await reset();
+  const beautyTag = `[...document.querySelectorAll('.photo-picker .picker-tag')].some((t) => t.textContent.trim() === '美顏')`;
+  await settings({ photoMode: 'single', photoCountdown: 0, photoSkin: 0, photoShape: 0 });
+  await waitForPage('美顏關著時沒有美顏標籤', `!(${beautyTag})`);
+  await click('.photo-picker');
+  await waitForPage('拍照選單打開', `!!document.querySelector('.spec-menu input[name=photoSkin]')`);
+  assert.equal(await evaluate(`document.querySelector('.spec-menu').textContent.includes('不支援美顏')`), false, '美顏關著時不提哪支手機不支援');
+
+  await click('.spec-menu .seg-item:has(input[name=photoSkin][value="2"])');
+  await waitFor('磨皮美白設成「中」', async () => (await serverState()).settings.photoSkin === 2);
+  await click('.spec-menu .seg-item:has(input[name=photoShape][value="1"])');
+  await waitFor('瘦臉大眼設成「輕」', async () => (await serverState()).settings.photoShape === 1);
+  await waitForPage('頂列出現美顏標籤', beautyTag);
+  await waitForPage(
+    '選單寫出不支援美顏的那支手機',
+    `[...document.querySelectorAll('.spec-menu .menu-hint.warn')].some((p) => p.textContent.includes('UIPortrait') && p.textContent.includes('不支援美顏'))`,
+  );
+  const checked = await evaluate(`[...document.querySelectorAll('.spec-menu input[name=photoSkin], .spec-menu input[name=photoShape]')].filter((i) => i.checked).map((i) => i.name + '=' + i.value).join(',')`);
+  assert.equal(checked, 'photoSkin=2,photoShape=1', '選單要顯示選好的等級');
+  await press('Escape');
+  await waitForPage('選單關掉', `!document.querySelector('.spec-menu')`);
+
+  // 拍一張：支援美顏的手機標成美顏，不支援的照原樣存、不標
+  await click('.btn-photo');
+  const shot = await waitFor(
+    '照片拍完、傳完',
+    async () => {
+      const s = await serverState();
+      const last = s.photos.at(-1);
+      const group = s.photos.filter((e) => e.groupId === last?.groupId);
+      return last?.mode === 'single' && group.length === 2 && group.every((e) => e.state === 'ready') ? { group, devices: s.devices } : undefined;
+    },
+    60_000,
+  );
+  const names = shot.group.map((e) => e.name);
+  await waitForPage(
+    '控制台顯示剛拍的照片',
+    `${JSON.stringify(names)}.every((n) => [...document.querySelectorAll('.photo-item')].some((li) => li.textContent.includes(n) && li.querySelector('.chip.ready')))`,
+  );
+  for (const e of shot.group) {
+    const model = shot.devices.find((d) => d.id === e.deviceId).model;
+    const tag = await evaluate(`[...document.querySelectorAll('.photo-item')].find((li) => li.textContent.includes(${JSON.stringify(e.name)}))?.querySelector('.photo-tag')?.textContent.trim() ?? null`);
+    if (model === 'UI Portrait') assert.equal(tag, null, '不支援美顏的手機照原樣存，不標美顏');
+    else assert.equal(tag, '美顏', '支援美顏的手機拍的照片要標成美顏');
+  }
+  await settings(WIDEST_PHOTO);
 });
 
 uiTest('burst viewer: previous and next are at least 28×28, and arrow keys, Home and End step through the photos', async () => {
