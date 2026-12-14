@@ -114,12 +114,11 @@ const photoStatusText = (phase) =>
 // 要打字的欄位：快捷鍵在這裡面不觸發
 const TYPING = 'textarea, select, input:not([type=radio], [type=checkbox], [type=range])';
 
-// 拍照設定做不到的手機：App 太舊不能拍照、沒有閃光燈（只顯示螢幕上的倒數）
+// 拍照設定做不到的手機：沒有閃光燈（只顯示螢幕上的倒數）。App 太舊不能拍照的，寫在那支手機的卡片上
 function photoNotes(state) {
   const notes = [];
   for (const d of state.devices.filter((x) => x.online)) {
-    if (!d.features.includes('photo')) notes.push(tr('photo.oldApp', { name: d.name }));
-    else if (flashCueOn(state.settings) && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
+    if (d.features.includes('photo') && flashCueOn(state.settings) && d.camera && d.camera.flash === false) notes.push(tr('photo.noFlash', { name: d.name }));
   }
   return notes;
 }
@@ -1251,6 +1250,8 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
   const minutesLeft = st.freeBytes != null ? Math.floor(st.freeBytes / (bitrate / 8) / 60) : null;
   const locked = recording && active.spec.lockExposure && device.camera?.lockExposure;
   const outdated = device.online && isOlder(device.appVersion, state.latestAppVersion);
+  // App 太舊不能拍照：和「App 不是最新版」合成一行，一樣附上怎麼更新
+  const noPhoto = device.online && !device.features.includes('photo');
   const fallback = device.online && fallbackOf(state, device);
   // 溫度的顏色以系統回報的發熱等級為準（2 中等、3 以上嚴重），舊版 App 沒回報時看電池溫度
   const hot = st.thermal != null ? (st.thermal >= 3 ? 'bad' : st.thermal === 2 ? 'warn' : '') : st.temperatureC >= 48 ? 'bad' : st.temperatureC >= 42 ? 'warn' : '';
@@ -1301,9 +1302,9 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
           ${conn[1]}
         </span>
       </div>
-      ${outdated &&
+      ${(outdated || noPhoto) &&
       html`<p class="bay-note">
-        ${tr('bay.appOutdated', { version: device.appVersion, latest: state.latestAppVersion })}${tr('sep')}<button class="btn-link" onClick=${onUpdate}>
+        ${tr(noPhoto ? 'bay.noPhoto' : 'bay.appOutdated', { version: device.appVersion, latest: state.latestAppVersion })}${tr('sep')}<button class="btn-link" onClick=${onUpdate}>
           ${tr('bay.howToUpdate')}
         </button>
       </p>`}
