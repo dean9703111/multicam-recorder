@@ -499,6 +499,59 @@ uiTest('burst viewer: previous and next are at least 28×28, and arrow keys, Hom
   assert.equal(await evaluate(`document.querySelector('.photo-caption .step-btn').getAttribute('aria-disabled')`), 'true', '第一張時上一張要標成按不了');
 });
 
+uiTest('guide lines: 10% in from the top and bottom plus a center line on both portrait and landscape monitors, see-through, and the switch turns them off', async () => {
+  await reset();
+  await useLanguage('zh-TW');
+  await settings({ guideLines: true });
+  // 每台監看區的大小，和輔助線的中心位置（像素，相對監看區的左上角）
+  const measure = () =>
+    evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
+      const box = m.getBoundingClientRect();
+      const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2 - box.x, y: r.y + r.height / 2 - box.y, w: r.width, h: r.height }; };
+      const lines = [...m.querySelectorAll('.guide-line')];
+      const style = lines[0] && getComputedStyle(lines[0]);
+      return {
+        portrait: m.classList.contains('portrait'),
+        w: box.width,
+        h: box.height,
+        horizontal: lines.filter((l) => l.classList.contains('horizontal')).map(center),
+        vertical: lines.filter((l) => l.classList.contains('vertical')).map(center),
+        color: style?.backgroundColor,
+        pointerEvents: style?.pointerEvents,
+      };
+    })`);
+  await waitForPage('兩台監看區都有三條輔助線', `[...document.querySelectorAll('.bay .monitor')].every((m) => m.querySelectorAll('.guide-line').length === 3)`);
+  const monitors = await measure();
+  assert.deepEqual(monitors.map((m) => m.portrait).sort(), [false, true], '一台直拿、一台橫拿都要測到');
+  for (const m of monitors) {
+    const at = m.portrait ? '直拿' : '橫拿';
+    assert.equal(m.horizontal.length, 2, `${at}：應該有上下兩條橫線`);
+    assert.equal(m.vertical.length, 1, `${at}：應該有一條直線`);
+    const [top, bottom] = m.horizontal.map((l) => l.y).sort((a, b) => a - b);
+    assert.ok(Math.abs(top - m.h * 0.1) <= 1.5, `${at}：上橫線應該離上緣 10%（${(m.h * 0.1).toFixed(1)}px），結果 ${top.toFixed(1)}px`);
+    assert.ok(Math.abs(bottom - m.h * 0.9) <= 1.5, `${at}：下橫線應該離下緣 10%（${(m.h * 0.9).toFixed(1)}px），結果 ${bottom.toFixed(1)}px`);
+    assert.ok(Math.abs(m.vertical[0].x - m.w / 2) <= 1.5, `${at}：直線應該在正中間（${(m.w / 2).toFixed(1)}px），結果 ${m.vertical[0].x.toFixed(1)}px`);
+    for (const l of m.horizontal) assert.ok(Math.abs(l.w - m.w) <= 1, `${at}：橫線應該橫跨整個監看區`);
+    assert.ok(Math.abs(m.vertical[0].h - m.h) <= 1, `${at}：直線應該從上到下`);
+    const alpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(m.color ?? '')?.[1] ?? 1);
+    assert.ok(alpha > 0 && alpha < 1, `${at}：輔助線應該是半透明的，結果顏色是 ${m.color}`);
+    assert.equal(m.pointerEvents, 'none', `${at}：輔助線不能擋住播放器的按鈕`);
+  }
+
+  // 從錄影設定的開關關掉，兩台的線都要消失；再打開又回來
+  const lineSwitch = `[...document.querySelectorAll('.spec-menu [role=switch]')].find((s) => s.textContent.includes('輔助線'))`;
+  await click('.spec-picker');
+  await waitForPage('錄影設定打開、有輔助線的開關', `${lineSwitch}?.getAttribute('aria-checked') === 'true'`);
+  await evaluate(`${lineSwitch}.setAttribute('data-test', 'guide-lines')`);
+  await click('[data-test=guide-lines]');
+  await waitFor('輔助線關掉', async () => (await serverState()).settings.guideLines === false);
+  await waitForPage('監看區上的輔助線都消失', `!document.querySelector('.bay .monitor .guide-line')`);
+  await click('[data-test=guide-lines]');
+  await waitFor('輔助線打開', async () => (await serverState()).settings.guideLines === true);
+  await waitForPage('輔助線回來了', `document.querySelectorAll('.bay .monitor .guide-line').length === 6`);
+  await press('Escape');
+});
+
 uiTest('the dashboard had no script errors', () => {
   assert.deepEqual(pageErrors, []);
 });

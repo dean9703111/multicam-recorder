@@ -505,6 +505,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
 
     private fun applySpec(spec: JSONObject) {
         guideView.setGuide(spec.optString("guide", "none"))
+        guideView.setLines(spec.optBoolean("guideLines"))
         val requested = sizeOf(spec.optString("resolution")) ?: return
         videoSize = camera.videoSize(requested.width, requested.height)
         // 人像設定；舊版的電腦沒有送，就跟以前一樣不開
@@ -515,6 +516,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
     private fun startRecording(msg: JSONObject) {
         val fileId = msg.getString("fileId")
         guideView.setGuide(msg.optString("guide", "none"))
+        guideView.setLines(msg.optBoolean("guideLines"))
         if (recording != null) return reportFailed(fileId, "busy")
         if (!cameraReady) return reportFailed(fileId, "cameraNotReady")
         val requested = sizeOf(msg.getString("resolution")) ?: return reportFailed(fileId, "unsupportedResolution")

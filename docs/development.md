@@ -121,13 +121,15 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
 - `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化，美顏每一級的數值和設定檢查。
 - `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒和美顏標籤什麼時候顯示、哪幾台不支援美顏、看連拍時的按鍵。
-- `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的）。
+- `npm run test:guide`（[`tools/guide.test.mjs`](../tools/guide.test.mjs)）：監看區上的構圖輔助（[`server/public/guide.js`](../server/public/guide.js)），例如輔助線在上下 10%、中間 50%，直拿橫拿都一樣，關掉時沒有線；輔助框貼齊的方向。
+- `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的），和輔助線在直拿、橫拿時的位置（`GuideLinesTest.kt`）。
 - `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 20 秒：
   - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著。
   - 在拍照選單設定美顏的兩項等級，頂列出現「美顏」標籤（滑過去看得到等級），不支援美顏的手機寫在美顏那一組裡；拍下的照片只有支援的那台標成美顏，滑過去看得到當時的等級。
   - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
   - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
   - 看連拍時上一張、下一張至少 28×28，方向鍵、`Home`、`End` 能換張，到頭尾時焦點不會跑掉。
+  - 直拿、橫拿兩台的監看區都有輔助線：橫線在高度的 10% 和 90%、直線在正中間，半透明、不擋按鈕；從錄影規格的開關關掉、再打開。
   - 頁面上沒有程式錯誤。
 
   找不到瀏覽器時，在自己的電腦上跳過，在 CI 上算失敗。
@@ -214,7 +216,8 @@ android/app/src/main/
   kotlin/.../ServerLink.kt         和電腦的 WebSocket 連線、對時、送即時畫面
   kotlin/.../Uploader.kt           邊錄邊傳、驗證、補傳；電腦不認得的影片交給 Store.orphans
   kotlin/.../Store.kt              App 自己的存檔：配對資料、還沒傳完的影片、沒傳到電腦的影片
-  kotlin/.../GuideOverlay.kt       預覽上的構圖輔助框
+  kotlin/.../GuideOverlay.kt       預覽上的構圖輔助框和輔助線
+  kotlin/.../GuideLines.kt         輔助線的位置（上下 10%、中間直線，純計算，單元測試在 app/src/test/）
   kotlin/.../AspectFrameLayout.kt  讓預覽維持錄影的長寬比
   kotlin/.../MainActivity.kt       畫面與整體流程、跟著手機轉向、擷取即時畫面、對話框
   res/layout/overlay.xml           橫拿時的狀態列；直拿的在 layout-port/

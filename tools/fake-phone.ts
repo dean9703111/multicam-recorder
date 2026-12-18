@@ -212,7 +212,7 @@ function onMessage(m: ServerMessage): void {
     case 'config':
       resolution = m.resolution;
       sendStatus();
-      log(`電腦的錄影設定改成 ${m.resolution}，輔助框 ${m.guide}，臉部優先${m.facePriority ? '開' : '關'}、鎖定曝光${m.lockExposure ? '開' : '關'}`);
+      log(`電腦的錄影設定改成 ${m.resolution}，輔助框 ${m.guide}、輔助線${m.guideLines ? '開' : '關'}，臉部優先${m.facePriority ? '開' : '關'}、鎖定曝光${m.lockExposure ? '開' : '關'}`);
       break;
     case 'photo':
       if (!args['no-photo']) startPhoto(m); // 舊版 App 看不懂這個指令，不理它

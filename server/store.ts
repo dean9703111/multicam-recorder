@@ -12,6 +12,7 @@ export interface Settings extends PhotoSettings {
   storageDir: string; // 新專案會建在這個資料夾底下
   resolution: Resolution;
   guide: Guide;
+  guideLines: boolean; // 預覽上的輔助線，說明在 protocol.ts 的 RecordingSpec
   facePriority: boolean; // 人像設定，說明在 protocol.ts 的 RecordingSpec
   lockExposure: boolean;
   maxMinutes: number; // 單段上限（分鐘），在 TAKE_MINUTES 的範圍內
@@ -152,6 +153,7 @@ function load(): Db {
       storageDir: DEFAULT_STORAGE_DIR,
       resolution: '2160p',
       guide: 'none',
+      guideLines: true,
       facePriority: true,
       lockExposure: false,
       maxMinutes: 30,
