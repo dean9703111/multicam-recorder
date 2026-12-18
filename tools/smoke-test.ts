@@ -294,6 +294,15 @@ async function main(): Promise<void> {
   await ok('POST', '/api/settings', { resolution: '720p' });
   step('選 4K 時，錄不到的手機在開始錄影前就回報會改用 1080p');
 
+  // 輔助線：預設開，只能是開或關；改了會傳給手機
+  s = await state();
+  assert(s.settings.guideLines === true, '輔助線預設應該是開的');
+  for (const bad of ['true', 1, null]) assert((await api('POST', '/api/settings', { guideLines: bad })).status === 400, `輔助線 ${JSON.stringify(bad)} 應該被擋下`);
+  await ok('POST', '/api/settings', { guideLines: false });
+  assert((await state()).settings.guideLines === false, '輔助線應該可以關掉');
+  await ok('POST', '/api/settings', { guideLines: true });
+  step('輔助線預設開、可以開關，不是開或關的值會被擋下');
+
   // 人像設定：臉部優先預設開、鎖定曝光預設關；打開鎖定曝光再錄，錄影中不能改
   s = await state();
   assert(s.settings.facePriority && !s.settings.lockExposure, '人像設定的預設應該是臉部優先開、鎖定曝光關');

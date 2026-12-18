@@ -10,15 +10,22 @@ import android.view.View
 import kotlin.math.abs
 
 // 構圖輔助框：在預覽上標出 9:16、4:5 或 1:1 的裁切範圍，框外調暗。只是輔助，錄影照樣是完整的畫面。
+// 輔助線：上下各離邊 10% 一條橫線、正中間一條直線，半透明（位置在 GuideLines.kt）。可以和輔助框一起開。
 class GuideOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private var ratio: Float? = null // 寬 / 高
     private var label = ""
+    private var lines = false
     private val dp = resources.displayMetrics.density
     private val dim = Paint().apply { color = 0x66000000 }
     private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0xD9FFFFFF.toInt()
         strokeWidth = 1.5f * dp
+    }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x73FFFFFF // 白色、約 45% 不透明，和控制台一樣
+        strokeWidth = 1f * dp
     }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -38,10 +45,18 @@ class GuideOverlay(context: Context, attrs: AttributeSet?) : View(context, attrs
         invalidate()
     }
 
+    // 電腦傳來的 guideLines；舊版的電腦沒有送，當成關
+    fun setLines(on: Boolean) {
+        if (lines == on) return
+        lines = on
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val r = ratio ?: return
         val w = width.toFloat()
         val h = height.toFloat()
+        if (lines) for (l in GuideLines.of(w, h)) canvas.drawLine(l.x1, l.y1, l.x2, l.y2, line)
+        val r = ratio ?: return
         if (abs(r - w / h) < 0.01f) return // 直拿時的 9:16 就是整個畫面
         val (cw, ch) = if (r < w / h) h * r to h else w to w / r
         val left = (w - cw) / 2

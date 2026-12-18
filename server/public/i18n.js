@@ -187,6 +187,8 @@ const STRINGS = {
     'spec.locked': '（錄影中不能改）',
     'spec.guide': '構圖輔助框',
     'spec.guideHint': '只疊在預覽上，不會裁切影片。',
+    'spec.guideLines': '輔助線',
+    'spec.guideLinesNote': '上下各離邊 10% 一條橫線，中間一條直線',
     'spec.portrait': '人像',
 
     'alerts.phone': '手機',
@@ -626,6 +628,8 @@ const STRINGS = {
     'spec.locked': ' (locked while recording)',
     'spec.guide': 'Framing guide',
     'spec.guideHint': "Shown on previews only; the video isn't cropped.",
+    'spec.guideLines': 'Guide lines',
+    'spec.guideLinesNote': 'Lines 10% in from the top and bottom, plus a center line',
     'spec.portrait': 'Portrait',
 
     'alerts.phone': 'Phone',

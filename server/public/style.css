@@ -1680,6 +1680,28 @@ kbd {
   border-width: 1.5px 0;
 }
 
+/* 輔助線：上下各離邊 10% 一條橫線、正中間一條直線，半透明，不擋操作（播放器的按鈕照樣按得到） */
+.guide-line {
+  position: absolute;
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+.guide-line.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.guide-line.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
 .guide span {
   position: absolute;
   top: 8px;

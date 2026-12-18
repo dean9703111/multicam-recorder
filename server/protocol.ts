@@ -65,6 +65,7 @@ export interface RecordingSpec {
   maxDurationSec: number;
   warnBeforeSec: number; // 剩這麼多秒時提醒
   guide: Guide;
+  guideLines: boolean; // 預覽上的輔助線：上下各離邊 10% 一條橫線、正中間一條直線。舊版的電腦沒有送，當成關
   // 人像設定，錄影中不能改
   facePriority: boolean; // 對焦、曝光、白平衡以人臉為準
   lockExposure: boolean; // 開始錄影時鎖定曝光和白平衡，到停止前亮度和顏色都不變

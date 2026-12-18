@@ -16,6 +16,7 @@
     "test:camera": "node --test tools/color-match.test.mjs",
     "test:photo": "node --test tools/photo.test.mjs",
     "test:capture": "node --test tools/capture.test.mjs",
+    "test:guide": "node --test tools/guide.test.mjs",
     "test:ui": "node --test tools/ui.test.mjs",
     "smoke-test": "node tools/smoke-test.ts",
     "android:build": "cd android && JAVA_HOME=${JAVA_HOME:-$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home} ./gradlew :app:assembleDebug",

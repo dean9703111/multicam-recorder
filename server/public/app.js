@@ -2,12 +2,12 @@ import { html, render, useEffect, useLayoutEffect, useRef, useState } from '/ven
 import { samplePixels, difference, matchControls } from '/color-match.js';
 import { getLang, listJoin, resolveLang, setLang, tr } from '/i18n.js';
 import { beautyMissing, beautyOn, busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
+import { guideLines, guideStyle } from '/guide.js';
 
 // 介面文字都在 i18n.js；這裡的 tr(key) 依目前的語言取字
 const stateLabel = (s) => tr(`state.${s}`);
 const stopNote = (reason) => (['maxDuration', 'storageFull', 'fileSizeLimit', 'error'].includes(reason) ? tr(`stop.${reason}`) : '');
 const guideLabel = (g) => tr(`guide.${g}`);
-const GUIDE_RATIO = { '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1 };
 const orientationLabel = (o) => tr(`orientation.${o}`);
 
 // ---------- 小工具 ----------
@@ -90,12 +90,6 @@ const fallbackOf = (state, device) => {
 const joinPath = (state, ...parts) => parts.join(state.sep);
 // 可以移到垃圾桶的影片：傳完的和失敗的。錄影中、傳輸中的不能刪。
 const canTrash = (f) => f.state === 'ready' || f.state === 'failed';
-// 構圖輔助框的大小：比畫面窄的框貼齊上下、比畫面寬的貼齊左右，和畫面同比例就不用畫
-function guideStyle(guide, frameRatio) {
-  const r = GUIDE_RATIO[guide];
-  if (!r || Math.abs(r - frameRatio) < 0.01) return null;
-  return r < frameRatio ? { width: `${(r / frameRatio) * 100}%` } : { height: `${(frameRatio / r) * 100}%` };
-}
 // ---------- 拍照 ----------
 
 // 連拍每台幾張：秒數 ÷ 間隔
@@ -915,6 +909,12 @@ function SpecControl({ state, open, recording, onToggle, onClose, run }) {
           options=${state.guides.map((x) => ({ value: x, label: guideLabel(x) }))}
           onChange=${(x) => set({ guide: x })}
         />
+        <${Switch}
+          label=${tr('spec.guideLines')}
+          note=${tr('spec.guideLinesNote')}
+          checked=${s.guideLines}
+          onChange=${(on) => set({ guideLines: on })}
+        />
         <p class="menu-hint">${tr('spec.guideHint')}</p>
       </div>
       <div class="spec-group">
@@ -1189,6 +1189,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
   // 監看區的方向：看照片、播影片時照那張照片或那支影片，看即時畫面時照手機現在怎麼拿（舊版 App 沒有回報，當成橫的）
   const portrait = (viewing ? viewing.orientation : selected ? selected.orientation : device.status.orientation) === 'portrait';
   const guideBox = guideStyle(state.settings.guide, portrait ? 9 / 16 : 16 / 9);
+  const lines = guideLines(state.settings.guideLines);
   useEffect(() => {
     const idle = videoRef.current?.paused ?? true;
     const fresh = prevLatest.current !== undefined && latestReady && latestReady !== prevLatest.current;
@@ -1355,6 +1356,8 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
           : html`<${LiveView} device=${device} />`}
         ${guideBox &&
         html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${guideBox}><span>${state.settings.guide}</span></div>`}
+        ${lines.horizontal.map((y) => html`<div class="guide-line horizontal" style=${{ top: `${y}%` }}></div>`)}
+        ${lines.vertical.map((x) => html`<div class="guide-line vertical" style=${{ left: `${x}%` }}></div>`)}
         ${shooting && html`<${PhotoOverlay} e=${shooting} t=${t} />`}
       </div>
       ${viewing

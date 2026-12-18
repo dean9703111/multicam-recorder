@@ -90,6 +90,7 @@
 - **多機畫面對齊**：選定一台基準手機，讓其他手機逐台對齊。在兩個畫面選取同一張灰卡或同一物體，可調整取樣範圍，再按「依畫面對齊曝光／白平衡」；系統分析即時畫面的亮度與色彩比例、最多修正 4 次，基準手機的設定保持原樣，也能還原上次校正前的設定。不同機型的色彩處理仍有差異，適合先用灰卡校正後再恢復構圖。
 - **各別變焦**：常用倍率的按鈕加上滑桿，每台各自設定；有超廣角或望遠鏡頭的手機會自動換鏡頭。
 - **構圖輔助框**：在手機預覽、即時畫面和播放器上疊一個 9:16、4:5 或 1:1 的框，架機時就照最後要出的比例構圖。
+- **輔助線**：上下各離邊 10% 一條橫線、正中間一條直線，半透明地疊在同樣的地方，方便對齊頭頂、字幕的位置和畫面中心。預設開，在「錄影規格」選單可以關掉。
 - **狀態一目瞭然**：每台的電量、溫度、剩餘空間、還能錄幾分鐘、傳輸速度。電腦的硬碟快滿、傳輸停住、手機斷線時都會直接提示。
 - **出問題馬上知道**：錄影中每台都有音量表。沒有聲音、爆音、外接麥克風鬆脫、手機太熱時，控制台上方會說清楚是哪一台、可以怎麼辦；空間或電量不夠錄完一段，按 `R` 時就先提醒。
 
@@ -236,7 +237,7 @@ npm start
 ### 4. 新增專案、開始錄影
 
 - **專案**：按上方「專案」選單裡的「新增專案…」，預設名稱是今天的日期。影片會存進「錄影資料夾／專案名稱」。還沒有專案就按開始的話，會先請你新增一個。
-- **錄影規格**：「錄影規格」選單可以選解析度、構圖輔助框和人像設定，所有手機一起套用。解析度和人像設定從下一次開始錄影時生效，錄影中不能改；輔助框隨時可以換。手機錄不到選的解析度時，會改用它能錄、又不超過所選的最高解析度（預設選 4K，所以就是每支手機各自的最高畫質）。開始錄影前，那台的卡片上和「錄影規格」選單裡就會寫出來，例如「這支手機錄不到 4K，改用 1080p 錄」，錄好的影片清單上也會標出實際的大小。
+- **錄影規格**：「錄影規格」選單可以選解析度、構圖輔助框、輔助線和人像設定，所有手機一起套用。解析度和人像設定從下一次開始錄影時生效，錄影中不能改；輔助框和輔助線隨時可以換。手機錄不到選的解析度時，會改用它能錄、又不超過所選的最高解析度（預設選 4K，所以就是每支手機各自的最高畫質）。開始錄影前，那台的卡片上和「錄影規格」選單裡就會寫出來，例如「這支手機錄不到 4K，改用 1080p 錄」，錄好的影片清單上也會標出實際的大小。
 - **人像設定**：「臉部優先」預設開著，拍人不用特別調。要鎖定曝光的話，在同一個選單打開，做法請看[人像設定](#人像設定臉部優先鎖定曝光)。
 - **即時畫面與變焦**：監看區平常顯示手機的即時畫面。下面的「變焦」可以按常用倍率或拖滑桿，每台手機各自設定，邊看即時畫面邊調；App 重開也會記得，錄影中也能調。
 - **直拿或橫拿**：手機怎麼放就錄怎麼樣的影片，橫拿 16:9、直拿 9:16，系統的自動旋轉關著也一樣。一台直、一台橫同時錄的做法，請看[使用情境](#使用情境一次錄好長影片和短影音)。
@@ -260,7 +261,7 @@ npm start
 4. **傳輸狀態**：「邊錄邊傳中」「還有 1 支在收尾」，或「影片都已傳到電腦」。
 5. **右下工具列**：「調整」可改曝光與白平衡；「省電」調暗螢幕，再按「恢復」還原亮度。
 6. **配對、清理**：「配對」掃描電腦的 QR Code，「清理」只刪除已傳完並驗證的影片，旁邊顯示可清理數量。錄影中會停用這兩個工具；未配對時會強調配對按鈕。
-7. **構圖輔助框**：在電腦上選了 9:16、4:5 或 1:1 時，會疊在預覽上。
+7. **構圖輔助框**：在電腦上選了 9:16、4:5 或 1:1 時，會疊在預覽上。打開輔助線時，預覽上還會有上下 10% 的橫線和中間的直線。
 
 手機直拿時，App 的畫面也會轉成直的：名稱和收音在上面，計時在下一行，上傳狀態在工具列上方。0.6.3 起，直拿與橫拿都使用同一組「調整、省電、配對、清理」圖示工具列，固定在右下角；清理前仍會列出影片讓你確認。
 
@@ -641,6 +642,7 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 - **Live view and per-phone zoom**: about 5 fps for framing; pressing record always switches every monitor back to the live view. Phones with ultra-wide or telephoto lenses switch lenses automatically.
 - **Instant playback**: footage is uploaded while recording; after you stop, only the tail is sent and the file is verified chunk by chunk with SHA-256 against the phone's original.
 - **Framing guides**: optional 9:16, 4:5 or 1:1 guides on the phone preview, the live view and the dashboard player; the full frame is always recorded.
+- **Guide lines**: see-through lines 10% in from the top and bottom plus one down the middle, shown in the same places, for lining up headroom, caption space and the center. On by default; turn them off in **Recording settings**.
 - **Projects, marking and cleanup**: takes go into `<recording folder>/<project name>`; star the good takes (all angles together), delete a take with the trash button on its row, or move every unstarred take to the system Trash / Recycle Bin in one go. The notice after deleting has an **Open Trash** button, and **Put Back** (Windows: **Restore**) returns a clip to the project folder.
 - **Trim heads and tails**: drag the in and out handles on a thumbnail timeline while a clip plays, and every angle of that take is trimmed together into new `_1`, `_2`… files without re-encoding (requires ffmpeg); the originals are kept.
 - **External microphones**: USB and headset-jack mics are detected automatically, and the active input is shown on both the phone and the dashboard. Stereo-capable mics are recorded in stereo, so a dual-transmitter wireless kit set to split channels keeps each person on their own channel.

@@ -96,6 +96,7 @@ const STATIC: Record<string, string> = {
   'index.html': 'text/html; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'capture.js': 'text/javascript; charset=utf-8',
+  'guide.js': 'text/javascript; charset=utf-8',
   'color-match.js': 'text/javascript; charset=utf-8',
   'i18n.js': 'text/javascript; charset=utf-8',
   'style.css': 'text/css; charset=utf-8',
@@ -521,6 +522,7 @@ function currentSpec(): RecordingSpec {
     maxDurationSec: maxDurationSec(),
     warnBeforeSec: WARN_BEFORE_SEC,
     guide: db.settings.guide,
+    guideLines: db.settings.guideLines,
     facePriority: db.settings.facePriority,
     lockExposure: db.settings.lockExposure,
   };
@@ -1537,6 +1539,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const b = await readJson<{
         resolution?: Resolution;
         guide?: Guide;
+        guideLines?: boolean;
         storageDir?: string;
         facePriority?: boolean;
         lockExposure?: boolean;
@@ -1567,6 +1570,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (!GUIDES.includes(b.guide)) throw new HttpError(400, m('settings.badGuide'));
         db.settings.guide = b.guide; // 只影響預覽，錄影中也可以改
       }
+      if (b.guideLines !== undefined) {
+        if (typeof b.guideLines !== 'boolean') throw new HttpError(400, m('settings.badGuideLines'));
+        db.settings.guideLines = b.guideLines; // 和輔助框一樣只影響預覽，錄影中也可以改
+      }
       // 人像設定會改變錄到的畫面，跟解析度一樣錄影中不能改
       const portrait = (['facePriority', 'lockExposure'] as const).filter((k) => b[k] !== undefined);
       for (const k of portrait) {
@@ -1574,7 +1581,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (isRecording()) throw new HttpError(409, m('settings.portraitWhileRecording'));
         db.settings[k] = b[k] === true;
       }
-      if (b.resolution !== undefined || b.guide !== undefined || b.maxMinutes !== undefined || portrait.length) {
+      if (b.resolution !== undefined || b.guide !== undefined || b.guideLines !== undefined || b.maxMinutes !== undefined || portrait.length) {
         for (const id of live.keys()) send(id, { type: 'config', ...currentSpec() });
       }
       // 介面語言：auto 時控制台跟著瀏覽器；伺服器沒有請求可以參考時（終端機、計時器）也用這個
