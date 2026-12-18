@@ -503,10 +503,11 @@ uiTest('guide lines: 10% in from the top and bottom plus a center line on both p
   await reset();
   await useLanguage('zh-TW');
   await settings({ guideLines: true });
-  // 每台監看區的大小，和輔助線的中心位置（像素，相對監看區的左上角）
+  // 每台監看區裡面（不含 1px 的邊框，畫面就在這裡）的大小，和輔助線的中心位置（像素，相對畫面的左上角）
   const measure = () =>
     evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
-      const box = m.getBoundingClientRect();
+      const r0 = m.getBoundingClientRect();
+      const box = { x: r0.x + m.clientLeft, y: r0.y + m.clientTop, width: m.clientWidth, height: m.clientHeight };
       const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2 - box.x, y: r.y + r.height / 2 - box.y, w: r.width, h: r.height }; };
       const lines = [...m.querySelectorAll('.guide-line')];
       const style = lines[0] && getComputedStyle(lines[0]);
