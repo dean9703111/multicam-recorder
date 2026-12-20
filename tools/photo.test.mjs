@@ -8,7 +8,6 @@ import {
   beautyOn,
   beautyParams,
   BURST_INTERVALS,
-  BURST_MAX_SIZE,
   BURST_SECONDS,
   burstFileName,
   burstFolderBase,
@@ -18,9 +17,9 @@ import {
   looksLikeJpeg,
   MAX_PHOTOS,
   PHOTO_COUNTDOWNS,
+  PHOTO_MAX_SIZE,
   PHOTO_REPORT_GRACE_MS,
   photoPlan,
-  photoSize,
   reportDeadline,
   settledState,
   shotTimes,
@@ -29,11 +28,11 @@ import {
 
 const settings = (patch = {}) => ({ ...DEFAULT_PHOTO_SETTINGS, ...patch });
 
-test('預設是單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒開、美顏關', () => {
+test('預設是單張、倒數 5 秒、連拍每 0.5 秒拍 5 秒、閃光提醒開、美顏關', () => {
   assert.deepEqual(DEFAULT_PHOTO_SETTINGS, {
     photoMode: 'single',
     photoCountdown: 5,
-    burstIntervalMs: 100,
+    burstIntervalMs: 500,
     burstSeconds: 5,
     photoFlash: true,
     photoSkin: 0,
@@ -47,14 +46,18 @@ test('預設是單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒
 
 test('單張拍 1 張，不管連拍的設定', () => {
   assert.deepEqual(photoPlan(settings({ photoCountdown: 5 })), { mode: 'single', countdownSec: 5, count: 1, intervalMs: 0, flash: true });
-  assert.equal(photoPlan(settings({ burstIntervalMs: 200, burstSeconds: 10 })).count, 1);
+  assert.equal(photoPlan(settings({ burstIntervalMs: 1000, burstSeconds: 10 })).count, 1);
 });
 
-test('連拍每 0.1 秒一張、連續 5 秒是 50 張', () => {
-  assert.deepEqual(photoPlan(settings({ photoMode: 'burst', photoCountdown: 0 })), { mode: 'burst', countdownSec: 0, count: 50, intervalMs: 100, flash: true });
+test('連拍每 0.5 秒一張、連續 5 秒是 10 張', () => {
+  assert.deepEqual(photoPlan(settings({ photoMode: 'burst', photoCountdown: 0 })), { mode: 'burst', countdownSec: 0, count: 10, intervalMs: 500, flash: true });
 });
 
-test('每一種連拍組合的張數：秒數 ÷ 間隔，最多 100 張', () => {
+test('連拍最快 0.5 秒一張：每一張都走拍照的畫質，比快更重要', () => {
+  assert.equal(Math.min(...BURST_INTERVALS), 500);
+});
+
+test('每一種連拍組合的張數：秒數 ÷ 間隔，最多 20 張', () => {
   for (const burstIntervalMs of BURST_INTERVALS) {
     for (const burstSeconds of BURST_SECONDS) {
       const { count } = photoPlan(settings({ photoMode: 'burst', burstIntervalMs, burstSeconds }));
@@ -62,19 +65,19 @@ test('每一種連拍組合的張數：秒數 ÷ 間隔，最多 100 張', () =>
       assert.ok(count >= 1 && count <= MAX_PHOTOS);
     }
   }
-  assert.equal(photoPlan(settings({ photoMode: 'burst', burstIntervalMs: 100, burstSeconds: 10 })).count, MAX_PHOTOS);
+  assert.equal(photoPlan(settings({ photoMode: 'burst', burstIntervalMs: 500, burstSeconds: 10 })).count, MAX_PHOTOS);
   assert.equal(photoPlan(settings({ photoMode: 'burst', burstIntervalMs: 1000, burstSeconds: 1 })).count, 1);
 });
 
 test('倒數完才拍第一張，之後照間隔排', () => {
   const startAt = 1_000_000;
-  const plan = photoPlan(settings({ photoMode: 'burst', photoCountdown: 3, burstIntervalMs: 100, burstSeconds: 1 }));
+  const plan = photoPlan(settings({ photoMode: 'burst', photoCountdown: 3, burstIntervalMs: 500, burstSeconds: 5 }));
   assert.equal(firstShotAt(startAt, plan), startAt + 3000);
   const times = shotTimes(startAt, plan);
   assert.equal(times.length, 10);
   assert.equal(times[0], startAt + 3000);
-  assert.equal(times[9], startAt + 3900);
-  for (let i = 1; i < times.length; i++) assert.equal(times[i] - times[i - 1], 100);
+  assert.equal(times[9], startAt + 7500);
+  for (let i = 1; i < times.length; i++) assert.equal(times[i] - times[i - 1], 500);
   // 單張、不倒數：馬上拍
   assert.deepEqual(shotTimes(startAt, photoPlan(settings({ photoCountdown: 0 }))), [startAt]);
 });
@@ -86,20 +89,16 @@ test('等手機回報的期限是最後一張的時間再加一分鐘；有美�
   assert.equal(reportDeadline(10_000, 1, 0, true), 10_000 + PHOTO_REPORT_GRACE_MS + BEAUTY_GRACE_PER_PHOTO_MS);
 });
 
-test('照片大小：單張照錄影規格，連拍不超過 1080p', () => {
-  const fourK = { width: 3840, height: 2160 };
-  const hd = { width: 1280, height: 720 };
-  assert.deepEqual(photoSize('single', fourK), fourK);
-  assert.deepEqual(photoSize('burst', fourK), BURST_MAX_SIZE);
-  assert.deepEqual(photoSize('burst', hd), hd);
-  assert.deepEqual(photoSize('burst', { width: 1920, height: 1080 }), { width: 1920, height: 1080 });
+test('照片大小的上限是 16:9，而且比手機能拍的都大（例如 5000 萬畫素的 8160×4590），等於用手機最大的照片', () => {
+  assert.equal(PHOTO_MAX_SIZE.width * 9, PHOTO_MAX_SIZE.height * 16);
+  assert.ok(PHOTO_MAX_SIZE.width >= 8160 && PHOTO_MAX_SIZE.height >= 4590);
 });
 
 test('設定檢查：只收選項裡的值', () => {
   assert.deepEqual(checkPhotoSettings({}), { patch: {} });
   assert.deepEqual(checkPhotoSettings({ resolution: '720p', guide: 'none' }), { patch: {} }, '別的設定不關拍照的事');
-  assert.deepEqual(checkPhotoSettings({ photoMode: 'burst', photoCountdown: 10, burstIntervalMs: 200, burstSeconds: 3, photoFlash: false }), {
-    patch: { photoMode: 'burst', photoCountdown: 10, burstIntervalMs: 200, burstSeconds: 3, photoFlash: false },
+  assert.deepEqual(checkPhotoSettings({ photoMode: 'burst', photoCountdown: 10, burstIntervalMs: 1000, burstSeconds: 3, photoFlash: false }), {
+    patch: { photoMode: 'burst', photoCountdown: 10, burstIntervalMs: 1000, burstSeconds: 3, photoFlash: false },
   });
   for (const bad of [
     { photoMode: 'video' },
@@ -107,6 +106,7 @@ test('設定檢查：只收選項裡的值', () => {
     { photoCountdown: '5' },
     { photoCountdown: -1 },
     { burstIntervalMs: 50 },
+    { burstIntervalMs: 100 },
     { burstIntervalMs: 0 },
     { burstSeconds: 0 },
     { burstSeconds: 60 },

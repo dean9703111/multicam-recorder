@@ -14,7 +14,6 @@ import { currentLang, joinList, LANG_SETTINGS, m, parseLang, PHONE_ERRORS, PHOTO
 import {
   BEAUTY_LEVELS,
   BURST_INTERVALS,
-  BURST_MAX_SIZE,
   BURST_SECONDS,
   burstFileName,
   burstFolderBase,
@@ -23,10 +22,10 @@ import {
   looksLikeJpeg,
   MAX_PHOTOS,
   PHOTO_COUNTDOWNS,
+  PHOTO_MAX_SIZE,
   PHOTO_MODES,
   PHOTO_START_DELAY_MS,
   photoPlan,
-  photoSize,
   reportDeadline,
   settledState,
   singleBase,
@@ -69,7 +68,7 @@ import { finalPath, finish, partPath, receivedBytes, verify, writeChunk } from '
 const PORT = Number(process.env.PORT ?? 8787);
 const VERSION: string = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8')).version;
 // 最新版的手機 App。比這個舊的，控制台會提醒更新（發新版 APK 時要一起改，tools/check-release.ts 會檢查）
-const LATEST_APP_VERSION = '0.6.4';
+const LATEST_APP_VERSION = '0.6.5';
 // 單段上限由使用者在錄影規格裡設定（db.settings.maxMinutes）；測試時可以用環境變數縮短
 const MAX_SEC_OVERRIDE = process.env.RECORDER_MAX_SEC ? Number(process.env.RECORDER_MAX_SEC) : undefined;
 const maxDurationSec = (): number => MAX_SEC_OVERRIDE ?? db.settings.maxMinutes * 60;
@@ -652,8 +651,6 @@ function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string 
   if (!targets.length) throw new HttpError(409, joinList(skipped) || m('rec.noPhones'));
 
   const plan = photoPlan(db.settings);
-  const resolution = RESOLUTIONS.find((r) => r.id === db.settings.resolution) ?? RESOLUTIONS[0];
-  const size = photoSize(plan.mode, resolution);
   const groupId = crypto.randomUUID();
   const startAt = Date.now() + PHOTO_START_DELAY_MS;
   const captureAt = firstShotAt(startAt, plan);
@@ -697,7 +694,7 @@ function startPhoto(deviceIds?: string[]): { skipped: string[]; groupId: string 
       count: plan.count,
       intervalMs: plan.intervalMs,
       flash: plan.flash,
-      ...size,
+      ...PHOTO_MAX_SIZE,
       ...(beauty ? { beauty } : {}),
     });
   }
@@ -1122,7 +1119,6 @@ function snapshot() {
       intervals: BURST_INTERVALS,
       seconds: BURST_SECONDS,
       maxPhotos: MAX_PHOTOS,
-      burstMax: BURST_MAX_SIZE,
       beautyLevels: BEAUTY_LEVELS,
     },
     photos: db.photos

@@ -1,17 +1,19 @@
-// 拍照：單張（可以倒數幾秒）和連拍（例如每 0.1 秒一張、連續 5 秒，共 50 張），每台手機在同一個電腦時間拍。
+// 拍照：單張（可以倒數幾秒）和連拍（例如每 0.5 秒一張、連續 5 秒，共 10 張），每台手機在同一個電腦時間拍。
 // 這裡只放算時間、檢查設定、取檔名這些純計算，送指令和收照片在 server.ts，測試在 tools/photo.test.mjs。
 
 import type { BeautyParams, PhotoMode } from './protocol.ts';
 
 export const PHOTO_MODES: PhotoMode[] = ['single', 'burst'];
 export const PHOTO_COUNTDOWNS = [0, 3, 5, 10]; // 倒數幾秒才拍
-export const BURST_INTERVALS = [100, 200, 500, 1000]; // 連拍間隔（毫秒）
+// 連拍間隔（毫秒）。每一張都走拍照的畫質（和單張一樣），比快更重要，最快 0.5 秒一張
+export const BURST_INTERVALS = [500, 1000];
 export const BURST_SECONDS = [1, 2, 3, 5, 10]; // 連拍持續幾秒
-export const MAX_PHOTOS = 100; // 一次連拍最多幾張（10 秒 × 每 0.1 秒）
+export const MAX_PHOTOS = 20; // 一次連拍最多幾張（10 秒 × 每 0.5 秒）
 // 手機要先把相機切到拍照模式，比錄影多留一點時間，每台才來得及在同一個時間點開始倒數
 export const PHOTO_START_DELAY_MS = 1500;
-// 連拍要跟得上每 0.1 秒一張，照片最大 1080p；單張照錄影規格的解析度
-export const BURST_MAX_SIZE = { width: 1920, height: 1080 };
+// 照片的大小上限。單張、連拍都用手機能拍的最大 16:9，不跟錄影規格；手機只從相機的標準輸出尺寸裡挑，
+// 都比這個小，等於不設限（舊版 App 也照這個上限取最大的）
+export const PHOTO_MAX_SIZE = { width: 8192, height: 4608 };
 // 手機拍完要回報 photoDone；最後一張的預定時間過了這麼久還沒回報，就當成沒拍到（手機連回來照樣會補傳）
 export const PHOTO_REPORT_GRACE_MS = 60_000;
 // 美顏讓每一張多花一點時間存檔（手機上大約零點幾秒），等回報時每張多給 1 秒
@@ -47,7 +49,7 @@ export interface PhotoSettings {
 export const DEFAULT_PHOTO_SETTINGS: PhotoSettings = {
   photoMode: 'single',
   photoCountdown: 5,
-  burstIntervalMs: 100,
+  burstIntervalMs: 500,
   burstSeconds: 5,
   photoFlash: true,
   photoSkin: 0,
@@ -98,12 +100,6 @@ export function shotTimes(startAt: number, plan: Pick<PhotoPlan, 'countdownSec' 
 // 等手機回報 photoDone 的期限：最後一張的預定時間再加一分鐘；有美顏時每張再多 1 秒
 export const reportDeadline = (captureAt: number, count: number, intervalMs: number, beauty = false): number =>
   captureAt + (count - 1) * intervalMs + PHOTO_REPORT_GRACE_MS + (beauty ? count * BEAUTY_GRACE_PER_PHOTO_MS : 0);
-
-// 照片大小的上限：單張照錄影規格，連拍不超過 1080p
-export function photoSize(mode: PhotoMode, video: { width: number; height: number }): { width: number; height: number } {
-  if (mode !== 'burst' || video.height <= BURST_MAX_SIZE.height) return { width: video.width, height: video.height };
-  return { ...BURST_MAX_SIZE };
-}
 
 // 檢查 /api/settings 送來的拍照設定。回傳要改的欄位；不合規時回傳錯誤（i18n.ts 的鍵和參數），一個欄位都不改。
 export function checkPhotoSettings(body: Record<string, unknown>): { patch: Partial<PhotoSettings>; error?: { key: string; params: Record<string, string> } } {

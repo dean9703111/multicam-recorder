@@ -635,8 +635,9 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         val beauty = msg.optJSONObject("beauty")?.takeIf { Beauty.supported }?.let {
             BeautyParams.of(it.optDouble("smoothing"), it.optDouble("whiteness"), it.optDouble("thinFace"), it.optDouble("bigEye"))
         }
-        // 寬鬆估計：JPEG 大約每個像素半個位元組
-        val needed = count * size.width.toLong() * size.height / 2
+        // 寬鬆估計：JPEG 大約每個像素半個位元組，照這支手機實際會拍的大小算
+        val shot = camera.photoSize(size)
+        val needed = count * shot.width.toLong() * shot.height / 2
         val free = runCatching { StatFs(picturesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
         if (free < CameraRecorder.FREE_SPACE_MARGIN + needed) return reportPhotoFailed(photoId, "storageFull")
 
@@ -655,9 +656,8 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
             intervalMs = intervalMs,
             flash = msg.optBoolean("flash"),
             orientation = camera.orientationHint(displayRotationDegrees()),
-            still = !burst,
             fileFor = { i -> if (burst) File(dir, "%s_%03d.jpg".format(name, i + 1)) else File(dir, name) },
-            processor = beauty?.let { beautyProcessor(it, quality = if (burst) 90 else 95) },
+            processor = beauty?.let { beautyProcessor(it, quality = CameraRecorder.PHOTO_JPEG_QUALITY) },
         )
         camera.takePhotos(spec, object : CameraRecorder.PhotoListener {
             override fun onShot(index: Int, file: File, takenAtMs: Long) {
@@ -1199,7 +1199,7 @@ class MainActivity : Activity(), ServerLink.Listener, CameraRecorder.Listener {
         private const val RED = 0xFFFF3B3B.toInt()
         private const val AMBER = 0xFFFFB000.toInt()
         private const val PREVIEW_INTERVAL_MS = 200L // 每秒 5 張
-        private const val MAX_PHOTOS = 100 // 和 server/photo.ts 的 MAX_PHOTOS 一致
+        private const val MAX_PHOTOS = 20 // 和 server/photo.ts 的 MAX_PHOTOS 一致
 
         private fun sizeOf(resolution: String) = when (resolution) {
             "2160p" -> Size(3840, 2160)

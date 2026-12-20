@@ -39,7 +39,9 @@
 // - 拍照：features 含 photo，hello.camera.flash 表示有閃光燈（可以閃手電筒提醒）。收到 photo 後把相機切到拍照模式，
 //   從 startAt（電腦時間）開始倒數：螢幕上顯示大大的倒數，flash 為 true 而且有閃光燈時每秒閃一下手電筒，
 //   最後一下在拍之前至少 0.8 秒結束，免得影響曝光。startAt + countdownSec 秒拍第一張，之後每 intervalMs 一張，共 count 張
-//   （單張時 count 是 1）。照片取不超過 width × height 的最大 16:9（沒有就取面積最接近的），方向照當下拿的方向。
+//   （單張時 count 是 1）。單張、連拍都用拍照的畫質（TEMPLATE_STILL_CAPTURE、JPEG 品質 95），不用錄影的設定。
+//   照片從相機的標準輸出尺寸裡，取不超過 width × height 的最大 16:9（沒有就取面積最接近的），方向照當下拿的方向；
+//   電腦送的上限比手機能拍的都大，所以就是手機能拍的最大 16:9。
 //   拍完送 photoDone（taken 是實際拍到的張數，手機跟不上時可能比 count 少），再把每一張用
 //   PUT /api/photo-upload/:photoId/:index（index 從 0 開始）傳整張 JPEG，header 帶 X-Device-Token、
 //   X-Sha256（整張的 SHA-256，十六進位）、X-Taken-At（實際拍攝時間，換算成電腦時間的毫秒）。

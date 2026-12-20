@@ -28,7 +28,7 @@
 - 時間、張數、檔名和狀態的規則都在 [`server/photo.ts`](../server/photo.ts)（純函式，`npm run test:photo` 驗證），通訊格式在 [`server/protocol.ts`](../server/protocol.ts) 的「拍照」。
 - 按下拍照時電腦算出 `startAt`（現在加 1.5 秒，讓每台手機都來得及準備），每台手機從 `startAt` 開始倒數，`startAt + countdownSec` 拍第一張，之後每 `intervalMs` 一張。和錄影一樣用對時換算成各台手機的時間，所以每台在同一刻拍。
 - 單張存成專案資料夾裡的 `時間_手機.jpg`；連拍是一個 `時間_手機_burst` 資料夾，裡面是 `…_burst_001.jpg` 起的連號。照片整張一次上傳（`PUT /api/photo-upload/:photoId/:index`），電腦先比對 SHA-256、確認是 JPEG，寫成 `.part` 再改名。
-- App（[`CameraRecorder.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/CameraRecorder.kt)）拍照時把 session 換成「預覽＋JPEG」，拍完換回錄影用的 session，所以平常錄影的設定完全不受影響。單張用 `TEMPLATE_STILL_CAPTURE`，連拍用 `TEMPLATE_RECORD` 和最大 1080p，才跟得上每秒 10 張；前面還有 3 張沒拍好就跳過這一張，存好的照片一定從 0 連續編號。
+- App（[`CameraRecorder.kt`](../android/app/src/main/kotlin/dev/multicam/recorder/CameraRecorder.kt)）拍照時把 session 換成「預覽＋JPEG」，拍完換回錄影用的 session，所以平常錄影的設定完全不受影響。單張、連拍都用 `TEMPLATE_STILL_CAPTURE`、JPEG 品質 95，尺寸是相機標準輸出尺寸裡最大的 16:9（差 1% 以內也算，例如 4080×2296），不跟錄影解析度。0.6.4 以前連拍用 `TEMPLATE_RECORD` 和最大 1080p，錄影的降噪把細節抹掉，照片不能用，所以 0.6.5 起連拍最快改成 0.5 秒一張，畫質比速度重要。前面還有 3 張沒拍好就跳過這一張，存好的照片一定從 0 連續編號。
 - 手電筒用 `FLASH_MODE_TORCH` 加在預覽的 request 上，倒數時每秒亮 150 毫秒，最後一下在拍之前至少 0.8 秒結束，自動曝光才有時間調回來。
 - 每台手機從送出 capture 到開始曝光的延遲不一樣：倒數時先送幾個只到預覽的 capture 量出延遲，拍的時候提早這麼多送出；實際拍到的時間用感光元件的時間戳記（`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`）換算，放在 `X-Taken-At` 回報，控制台會顯示每台差多少。
 - 控制台上「哪台手機現在能錄、能拍」「頂列的按鈕按不了是因為正在拍照還是錄影」「拍照進行到哪」這些規則在 [`server/public/capture.js`](../server/public/capture.js)（純函式，`npm run test:capture` 驗證）。拍照中頂列的拍照鈕原地變成同樣大小的取消鈕（兩種字疊在同一顆按鈕裡），進度寫在拍照設定下面，頂列才不會變寬、換行；`Esc` 也能取消。手機都在拍照或錄影時按 `P`、`R`，只跳一則提醒說原因。
@@ -119,7 +119,7 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 
 - `npm run typecheck`：型別檢查。
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
-- `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.1 秒、連拍 5 秒是 50 張，最多 100 張）、每一張的拍攝時間、連拍照片的大小上限、設定檢查、檔名和狀態的變化，美顏每一級的數值和設定檢查。
+- `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.5 秒、連拍 5 秒是 10 張，最多 20 張）、每一張的拍攝時間、照片大小的上限、設定檢查、檔名和狀態的變化，美顏每一級的數值和設定檢查。
 - `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒和美顏標籤什麼時候顯示、哪幾台不支援美顏、看連拍時的按鍵。
 - `npm run test:guide`（[`tools/guide.test.mjs`](../tools/guide.test.mjs)）：監看區上的構圖輔助（[`server/public/guide.js`](../server/public/guide.js)），例如輔助線在上下 10%、中間 50%，直拿橫拿都一樣，關掉時沒有線；輔助框貼齊的方向。
 - `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的），和輔助線在直拿、橫拿時的位置（`GuideLinesTest.kt`）。
@@ -137,7 +137,7 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
   - 錄影資料夾（還沒儲存就查得到剩多少空間）、配對、即時畫面、變焦、人像設定、錄不到所選解析度的手機事先回報、兩支同時錄影（從手機真的開始錄才計時）、傳檔驗證、裁剪（含拍攝時間和時間碼）、播放的 Range 請求、專案、標記、移到垃圾桶、刪檔同步、改名、移除手機、中英文訊息。
   - 擋下跨站請求、DNS rebinding、區網其他裝置的請求；壞掉的請求和訊息不會讓伺服器停掉。
   - 手機空間不夠時開始前會先問；手機錄到一半斷線、電腦端又重開一次，手機連回來後影片照樣傳完，也記得是到上限自動停止。
-  - 拍照：設定檢查、舊版 App 會被跳過、單張倒數（兩台同一刻拍、照片和手機上的一模一樣、直拿的寬高對調）、每 0.1 秒連拍 5 秒共 50 張（連號、拍攝時間間隔 100 毫秒）、倒數中取消、連拍到一半取消只留拍到的、拍照和錄影互相擋、上傳的驗證（雜湊不對、不是 JPEG、編號超出、認證錯誤、重傳）、刪照片和整個連拍資料夾。
+  - 拍照：設定檢查、舊版 App 會被跳過、單張倒數（兩台同一刻拍、照片和手機上的一模一樣、直拿的寬高對調）、照片用手機最大的尺寸（不跟錄影解析度）、每 0.5 秒連拍 5 秒共 10 張（連號、拍攝時間間隔 500 毫秒）、倒數中取消、連拍到一半取消只留拍到的、拍照和錄影互相擋、上傳的驗證（雜湊不對、不是 JPEG、編號超出、認證錯誤、重傳）、刪照片和整個連拍資料夾。
 
   測試資料放在暫存資料夾，跑完就清掉；只有兩支幾秒鐘的測試影片和幾張測試照片會留在系統的垃圾桶裡。
 

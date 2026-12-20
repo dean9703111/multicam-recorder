@@ -453,7 +453,7 @@ async function main(): Promise<void> {
   await resumeAfterRestart();
 }
 
-// 拍照：單張（倒數）、連拍（每 0.1 秒一張、連續 5 秒）、倒數中取消、連拍到一半取消、舊版 App 略過、
+// 拍照：單張（倒數）、連拍（每 0.5 秒一張、連續 5 秒）、倒數中取消、連拍到一半取消、舊版 App 略過、
 // 拍照中不能錄影、錄影中不能拍照、上傳的驗證、刪除。兩支手機的照片都要和手機上的原檔一樣，而且在同一個時間拍。
 async function photos(devices: any[], projectDir: string): Promise<void> {
   const ids = devices.map((d) => d.id);
@@ -476,7 +476,7 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   assert(
     p.photoMode === 'single' &&
       p.photoCountdown === 5 &&
-      p.burstIntervalMs === 100 &&
+      p.burstIntervalMs === 500 &&
       p.burstSeconds === 5 &&
       p.photoFlash === true &&
       p.photoSkin === 0 &&
@@ -487,6 +487,7 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   for (const bad of [
     { photoCountdown: 7 },
     { burstIntervalMs: 50 },
+    { burstIntervalMs: 100 },
     { burstSeconds: 0 },
     { photoMode: 'video' },
     { photoFlash: 'yes' },
@@ -497,7 +498,7 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
     assert((await api('POST', '/api/settings', bad)).status === 400, `不合規的拍照設定應該被擋下：${JSON.stringify(bad)}`);
   }
   assert((await state()).settings.photoCountdown === 5, '有一項不對時，其他項也不能改到');
-  step('拍照設定的預設值（單張、倒數 5 秒、連拍每 0.1 秒拍 5 秒、閃光提醒、美顏關），擋下不合規的設定');
+  step('拍照設定的預設值（單張、倒數 5 秒、連拍每 0.5 秒拍 5 秒、閃光提醒、美顏關），擋下不合規的設定（連拍最快 0.5 秒）');
 
   // 舊版 App（沒有拍照功能）的手機要略過，其他手機照拍
   const old = start('phone-old', ['tools/fake-phone.ts', '--model', 'Smoke Old', '--server', BASE, '--encoder', 'libx264', '--no-photo'], { RECORDER_DATA_DIR: dataDir });
@@ -522,7 +523,9 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
     assert(sha256(file) === sha256(original(e, e.name)), `${e.name} 和手機上的原檔不一樣`);
     const { width, height } = jpegSize(fs.readFileSync(file));
     const portrait = PHONES[i].orientation === 'portrait';
-    assert(portrait ? width === 720 && height === 1280 : width === 1280 && height === 720, `${e.name} 的大小不對：${width}×${height}`);
+    // 照片用手機能拍的最大 16:9，不跟錄影規格（這裡錄影選的是 720p）
+    const [w, h] = PHONES[i].maxResolution === '2160p' ? [3840, 2160] : [1920, 1080];
+    assert(portrait ? width === h && height === w : width === w && height === h, `${e.name} 的大小不對：${width}×${height}`);
     assert(e.width === width && e.height === height && e.orientation === PHONES[i].orientation, `${e.name} 回報的大小或方向不對`);
     sizes.push(`${width}×${height}`);
   }
@@ -530,29 +533,29 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   const view = await fetch(`${BASE}/photo/${singles[0].id}/0`);
   assert(view.status === 200 && view.headers.get('content-type') === 'image/jpeg', `控制台應該看得到照片：HTTP ${view.status}`);
   assert((await fetch(`${BASE}/photo/${singles[0].id}/1`)).status === 404, '沒有的照片應該回 404');
-  step(`單張：倒數 3 秒後兩支手機同時拍照（${sizes.join('、')}），和手機原檔的 SHA-256 一致；舊版 App 的手機略過，拍照中不能再拍、也不能開始錄影`);
+  step(`單張：倒數 3 秒後兩支手機同時拍照，用手機最大的照片、不跟錄影規格（${sizes.join('、')}），和手機原檔的 SHA-256 一致；舊版 App 的手機略過，拍照中不能再拍、也不能開始錄影`);
 
   old.kill();
   await waitFor('舊版 App 的手機離線', async () => !(await state()).devices.find((d: any) => d.id === oldDevice.id)?.online, 15_000);
   await ok('POST', `/api/devices/${oldDevice.id}/remove`, {});
 
-  await ok('POST', '/api/settings', { photoMode: 'burst', photoCountdown: 0, burstIntervalMs: 100, burstSeconds: 5 });
+  await ok('POST', '/api/settings', { photoMode: 'burst', photoCountdown: 0, burstIntervalMs: 500, burstSeconds: 5 });
   const burst = await ok('POST', '/api/photo/start', { deviceIds: ids });
   assert(!burst.skipped.length, `連拍不應該略過任何手機：${JSON.stringify(burst.skipped)}`);
   const bursts = await group(burst.groupId);
   for (const e of bursts) {
-    assert(e.mode === 'burst' && e.count === 50 && e.taken === 50 && e.received === 50 && e.intervalMs === 100, `${e.name} 應該拍了 50 張也收到 50 張：${JSON.stringify({ ...e, shots: e.shots.length })}`);
+    assert(e.mode === 'burst' && e.count === 10 && e.taken === 10 && e.received === 10 && e.intervalMs === 500, `${e.name} 應該拍了 10 張也收到 10 張：${JSON.stringify({ ...e, shots: e.shots.length })}`);
     assert(/^\d{8}_\d{6}_.+_burst$/.test(e.name), `連拍資料夾的名稱不對：${e.name}`);
     const dir = path.join(projectDir, e.name);
     const names = fs.readdirSync(dir).sort();
-    assert(names.length === 50 && names[0] === `${e.name}_001.jpg` && names[49] === `${e.name}_050.jpg`, `${e.name} 裡的檔案不對：${names.slice(0, 3).join(', ')}…（${names.length} 個）`);
+    assert(names.length === 10 && names[0] === `${e.name}_001.jpg` && names[9] === `${e.name}_010.jpg`, `${e.name} 裡的檔案不對：${names.slice(0, 3).join(', ')}…（${names.length} 個）`);
     const hashes = names.map((n) => sha256(path.join(dir, n)));
     names.forEach((n, k) => assert(hashes[k] === sha256(original(e, n)), `${n} 和手機上的原檔不一樣`));
-    assert(new Set(hashes).size === 50, '連拍的每一張應該都不一樣');
-    assert(e.shots.every((x: any, k: number) => x.index === k && x.takenAt === e.captureAt + k * 100), '連拍的時間應該每 0.1 秒一張');
+    assert(new Set(hashes).size === 10, '連拍的每一張應該都不一樣');
+    assert(e.shots.every((x: any, k: number) => x.index === k && x.takenAt === e.captureAt + k * 500), '連拍的時間應該每 0.5 秒一張');
   }
   assert(bursts[0].captureAt === bursts[1].captureAt, '兩支手機的連拍應該同時開始');
-  step('連拍：每 0.1 秒一張、連續 5 秒，兩支手機各 50 張，放在各自的資料夾（_001～_050），和手機原檔一致、時間對齊');
+  step('連拍：每 0.5 秒一張、連續 5 秒，兩支手機各 10 張，放在各自的資料夾（_001～_010），和手機原檔一致、時間對齊');
 
   await ok('POST', '/api/settings', { photoMode: 'single', photoCountdown: 10 });
   const cancelled = await ok('POST', '/api/photo/start', { deviceIds: ids });
@@ -567,7 +570,7 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   await sleep(2500);
   await ok('POST', '/api/photo/cancel', {});
   const [half] = await group(partial.groupId, 1);
-  assert(half.taken > 0 && half.taken < 30 && half.received === half.taken, `連拍到一半取消，應該拍到一部分而且都傳到：拍了 ${half.taken}、收到 ${half.received}`);
+  assert(half.taken > 0 && half.taken < 6 && half.received === half.taken, `連拍到一半取消，應該拍到一部分而且都傳到：拍了 ${half.taken}、收到 ${half.received}`);
   assert(fs.readdirSync(path.join(projectDir, half.name)).length === half.taken, '連拍資料夾裡的張數應該和拍到的一樣');
   step(`取消：倒數中取消就整組不拍；連拍到一半取消，已經拍到的 ${half.taken} 張照樣傳完`);
 
@@ -625,13 +628,13 @@ async function photos(devices: any[], projectDir: string): Promise<void> {
   assert(r.trashed === 2, `應該移走 2 組照片，結果是 ${r.trashed}`);
   assert(!fs.existsSync(path.join(projectDir, target.name)) && !fs.existsSync(path.join(projectDir, half.name)), '照片和連拍資料夾應該不在專案資料夾了');
   const [keep, gone] = bursts;
-  fs.unlinkSync(path.join(projectDir, keep.name, `${keep.name}_050.jpg`));
+  fs.unlinkSync(path.join(projectDir, keep.name, `${keep.name}_010.jpg`));
   fs.rmSync(path.join(projectDir, gone.name), { recursive: true });
   await waitFor(
     '刪掉的照片從清單拿掉',
     async () => {
       const list = (await state()).photos;
-      return list.find((e: any) => e.id === keep.id)?.received === 49 && !list.some((e: any) => e.id === gone.id) && !list.some((e: any) => e.id === target.id || e.id === half.id);
+      return list.find((e: any) => e.id === keep.id)?.received === 9 && !list.some((e: any) => e.id === gone.id) && !list.some((e: any) => e.id === target.id || e.id === half.id);
     },
     15_000,
   );

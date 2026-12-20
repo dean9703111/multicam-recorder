@@ -71,8 +71,7 @@ class CameraRecorder(private val context: Context, private val listener: Listene
     class StartFailure(val code: String, message: String) : Exception(message)
 
     // 一次拍照（單張或連拍）。時間都是 SystemClock.uptimeMillis。
-    // size：照片不超過的大小（橫的寬高）；orientation：照片要轉幾度（JPEG_ORIENTATION）；
-    // still：單張用拍照的畫質，連拍用錄影的設定才跟得上速度；fileFor：第幾張存到哪個檔案；
+    // size：照片不超過的大小（橫的寬高）；orientation：照片要轉幾度（JPEG_ORIENTATION）；fileFor：第幾張存到哪個檔案；
     // processor：存檔之前的處理（美顏），沒有就照相機給的存
     class PhotoSpec(
         val size: Size,
@@ -82,7 +81,6 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         val intervalMs: Long,
         val flash: Boolean, // 倒數時閃手電筒提醒
         val orientation: Int,
-        val still: Boolean,
         val fileFor: (Int) -> File,
         val processor: PhotoProcessor? = null,
     )
@@ -649,10 +647,11 @@ class CameraRecorder(private val context: Context, private val listener: Listene
     // 實際拍到的時間用感光元件的時間戳記換算，回報給電腦。連拍時前面的還沒拍好就跳過這一張（手機跟不上這個速度），
     // 所以張數可能比要求的少；存好的照片一定從 0 連續編號。
 
-    // 不超過 max 的最大 16:9；沒有的話取面積最接近的
+    // 不超過 max 的最大 16:9；沒有的話取面積最接近的。只從標準輸出尺寸裡挑（「預覽＋最大 JPEG」每支手機都保證支援）。
+    // 差 1% 以內也算 16:9：很多手機最大的 16:9 照片不是剛好的比例（例如 4080×2296），只收剛好的會退回 3840×2160
     fun photoSize(max: Size): Size {
         val sizes = streamMap.getOutputSizes(ImageFormat.JPEG)
-        return sizes.filter { it.width * 9 == it.height * 16 && it.width <= max.width && it.height <= max.height }.maxByOrNull { it.width }
+        return sizes.filter { abs(it.width * 9.0 / (it.height * 16) - 1) < 0.01 && it.width <= max.width && it.height <= max.height }.maxByOrNull { it.width }
             ?: sizes.minBy { abs(it.width.toLong() * it.height - max.width.toLong() * max.height) }
     }
 
@@ -798,13 +797,13 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         scheduleShot(run)
     }
 
+    // 單張、連拍都用拍照的畫質：TEMPLATE_STILL_CAPTURE 的降噪和銳利化以畫質為主（錄影的設定會把細節抹掉）
     private fun photoRequest(run: PhotoRun): CaptureRequest {
-        val still = run.spec.still
-        val builder = device!!.createCaptureRequest(if (still) CameraDevice.TEMPLATE_STILL_CAPTURE else CameraDevice.TEMPLATE_RECORD)
+        val builder = device!!.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
         builder.addTarget(run.reader.surface)
         applyControls(builder)
         builder.set(CaptureRequest.JPEG_ORIENTATION, run.spec.orientation)
-        builder.set(CaptureRequest.JPEG_QUALITY, (if (still) 95 else 90).toByte())
+        builder.set(CaptureRequest.JPEG_QUALITY, PHOTO_JPEG_QUALITY.toByte())
         builder.setTag(System.currentTimeMillis()) // 送出的時間，用來量延遲
         return builder.build()
     }
@@ -971,6 +970,7 @@ class CameraRecorder(private val context: Context, private val listener: Listene
         const val FREE_SPACE_MARGIN = 300L * 1000 * 1000 // 手機至少留這麼多空間給系統和其他 App
         private const val MIN_FILE_SIZE = 10L * 1000 * 1000
         private const val MAX_IN_FLIGHT = 3 // 連拍時最多同時幾張還沒拍好，再多就跳過
+        const val PHOTO_JPEG_QUALITY = 95 // 照片的 JPEG 品質（美顏後重新壓縮也用這個）
         private const val TORCH_PULSE_MS = 150L
         private const val TORCH_GUARD_MS = 800L // 手電筒最後一下至少在拍之前這麼久結束
 

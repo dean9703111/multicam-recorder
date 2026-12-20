@@ -18,8 +18,8 @@ android {
         applicationId = "dev.multicam.recorder"
         minSdk = 31 // Android 12
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.6.4"
+        versionCode = 14
+        versionName = "0.6.5"
     }
 
     signingConfigs {

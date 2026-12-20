@@ -5,7 +5,7 @@ import path from 'node:path';
 import { initLog, logEvent } from './events.ts';
 import { m, type LangSetting } from './i18n.ts';
 import { diskFormat, formatLabel, isFat32, userDataDir } from './platform.ts';
-import { DEFAULT_PHOTO_SETTINGS, type PhotoSettings, type PhotoState } from './photo.ts';
+import { BURST_INTERVALS, DEFAULT_PHOTO_SETTINGS, type PhotoSettings, type PhotoState } from './photo.ts';
 import type { Guide, Orientation, PhotoMode, RecordingSpec, Resolution, StopReason } from './protocol.ts';
 
 export interface Settings extends PhotoSettings {
@@ -211,6 +211,8 @@ function load(): Db {
     loaded.projects.push(legacy);
     for (const f of orphans) f.projectId = legacy.id;
   }
+  // 0.6.5 起連拍最快每 0.5 秒一張（每張都走拍照的畫質），之前存的 0.1、0.2 秒改成最快的那一個
+  if (!BURST_INTERVALS.includes(loaded.settings.burstIntervalMs)) loaded.settings.burstIntervalMs = BURST_INTERVALS[0];
   return loaded;
 }
 

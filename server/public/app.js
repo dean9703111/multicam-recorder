@@ -1486,7 +1486,7 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
           options=${o.seconds.map((n) => ({ value: n, label: secs(n) }))}
           onChange=${(n) => set({ burstSeconds: n })}
         />
-        <p class="menu-hint">${tr('photo.burstHint', { n: count, size: `${o.burstMax.height}p` })}</p>
+        <p class="menu-hint">${tr('photo.burstHint', { n: count })}</p>
       </div>`}
       <div class="spec-group beauty-group">
         <div class="menu-title">${tr('photo.beauty')}</div>

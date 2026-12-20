@@ -464,7 +464,7 @@ uiTest('beauty: the menu sets both levels, the tag shows, phones that cannot ret
 
 uiTest('burst viewer: previous and next are at least 28×28, and arrow keys, Home and End step through the photos', async () => {
   await reset();
-  await settings({ photoMode: 'burst', burstIntervalMs: 100, burstSeconds: 1, photoCountdown: 0 });
+  await settings({ photoMode: 'burst', burstIntervalMs: 500, burstSeconds: 2, photoCountdown: 0 });
   await click('.btn-photo');
   await waitFor('連拍拍完、傳完', async () => {
     const s = await serverState();
