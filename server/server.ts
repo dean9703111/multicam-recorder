@@ -1220,6 +1220,40 @@ async function trashFiles(ids: unknown): Promise<{ trashed: number }> {
   return { trashed: gone.size };
 }
 
+// ---------- 改檔名 ----------
+
+// 影片改檔名：只改這一支（同一段其他手機的不動），副檔名不變。規則和專案名稱一樣以 Windows 為準，資料夾搬到哪一台電腦都能用。
+// 傳完的影片才能改；那一段正在裁剪時先不改（ffmpeg 正在讀檔）。
+function renameFile(fileId: string, rawName: unknown): { name: string } {
+  const f = db.files.find((x) => x.id === fileId);
+  if (!f) throw new HttpError(404, m('file.notFound'));
+  if (f.state !== 'ready') throw new HttpError(409, m('file.notReady'));
+  if (trimming.has(f.takeId)) throw new HttpError(409, m('trim.busy'));
+  const ext = path.extname(f.name);
+  // 連副檔名一起打也可以，存的時候一律用原本的副檔名
+  let base = typeof rawName === 'string' ? rawName.trim() : '';
+  if (ext && base.toLowerCase().endsWith(ext.toLowerCase())) base = base.slice(0, -ext.length).trimEnd();
+  if (!base || base.length > 80) throw new HttpError(400, m('file.nameLength'));
+  if (/[/\\:*?"<>|\x00-\x1f]/.test(base) || base.startsWith('.') || base.endsWith('.')) throw new HttpError(400, m('file.nameChars'));
+  if (RESERVED_NAME.test(base)) throw new HttpError(400, m('project.reserved', { name: base }));
+  const name = base + ext;
+  if (name === f.name) return { name };
+  // 只改大小寫時，在不分大小寫的檔案系統上「新檔名」就是它自己，不算重複
+  if (!samePath(name, f.name) && nameTaken(f.dir, name)) throw new HttpError(409, m('file.nameTaken', { name }));
+  const from = finalPath(f);
+  if (!fs.existsSync(from)) throw new HttpError(404, m('path.notFound', { path: from }));
+  try {
+    fs.renameSync(from, path.join(f.dir, name));
+  } catch (e) {
+    throw new HttpError(500, m('file.renameFailed', { error: (e as Error).message }));
+  }
+  logEvent('file.renamed', { from: f.name, to: name });
+  f.name = name;
+  save();
+  changed();
+  return { name };
+}
+
 // ---------- 裁剪 ----------
 
 // 裁剪用電腦上的 ffmpeg、ffprobe 做串流複製，不重新壓縮，畫質不變。
@@ -1671,6 +1705,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (p === '/api/files/trash') {
       const b = await readJson<{ fileIds?: unknown }>(req);
       return sendJson(res, 200, await trashFiles(b.fileIds));
+    }
+    match = /^\/api\/files\/([\w-]+)\/rename$/.exec(p);
+    if (match) {
+      const b = await readJson<{ name?: unknown }>(req);
+      return sendJson(res, 200, renameFile(match[1], b.name));
     }
     match = /^\/api\/devices\/([\w-]+)\/rename$/.exec(p);
     if (match) {

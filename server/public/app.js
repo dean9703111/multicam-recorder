@@ -276,6 +276,22 @@ function useNow(interval) {
   return now;
 }
 
+// 值剛變的那一小段時間回傳 true。頂列的按鈕會在原地換成另一個動作（開始 ⇄ 停止、拍照 → 取消），
+// 剛換過來時先不收點擊，連點兩下才不會變成「開始了又馬上停止」；到上限自動停止的那一刻剛好去按停止，也不會變成又開始一段
+function useJustChanged(value, ms = 800) {
+  const last = useRef({ value, at: 0 });
+  const [, redraw] = useState(0);
+  // 在按鈕換過去的那一次繪製就算「剛變」，不等畫完才記：電腦很忙的時候，中間那一格也收得到點擊
+  if (last.current.value !== value) last.current = { value, at: Date.now() };
+  const { at } = last.current;
+  useEffect(() => {
+    if (!at) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, at + ms - Date.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [at]);
+  return Date.now() - at < ms;
+}
+
 // ---------- 主畫面 ----------
 
 function App() {
@@ -314,6 +330,12 @@ function App() {
     }
   };
   const stop = (deviceIds) => run(() => post('/api/record/stop', { deviceIds }));
+  // 全部停止：手機回報停下來要一點時間，這段時間停止鈕先灰掉，看得出已經按到了，不會再按一次
+  const [stopAskedAt, setStopAskedAt] = useState(0);
+  const stopAll = () => {
+    setStopAskedAt(Date.now());
+    return stop();
+  };
   // 拍照：照「拍照」選單的設定（單張或連拍、倒數幾秒），每台手機同時拍
   const takePhoto = async (deviceIds) => {
     try {
@@ -391,7 +413,7 @@ function App() {
       if (k !== 'r' && k !== 's' && k !== 'p') return;
       if (modal) return notify(tr('toast.modalOpen'), 'warn');
       if (menu) setMenu(null);
-      if (k === 's') return stop();
+      if (k === 's') return stopAll();
       const action = k === 'p' ? 'photo' : 'record';
       const reason = now && busyReason(action, now.devices, now.files, now.photos);
       if (reason) return notify(tr(`busy.${action}.${reason}`), 'warn');
@@ -424,6 +446,8 @@ function App() {
 
   // 分頁標題跟著狀態：切到別的分頁看稿，也看得出還在不在錄
   const recordingNow = !!state?.files.some(isActive);
+  const recFlipped = useJustChanged(recordingNow);
+  const shotFlipped = useJustChanged(!!state?.photos.some(isCapturing));
   useEffect(() => {
     if (!state) return;
     const t = now + state.clockOffset;
@@ -477,15 +501,18 @@ function App() {
   // 頂列的 REC：最久的那台錄了多久、幾台在錄
   const liveFiles = state.files.filter((f) => f.state === 'recording' && f.startedAt);
   const recInfo = liveFiles.length ? { time: fmtClock(Math.max(...liveFiles.map((f) => t - f.startedAt))), n: liveFiles.length } : null;
-  // 每台都在錄的時候，按不了的開始鈕換成 REC 讀數，頂列在筆電的寬度才排得下
-  const showStart = !recInfo || canStart;
+  // 有手機在錄、也有手機還能開始（例如只單獨開始了一台）：停止留在原位，左邊多一顆開始
+  const startRest = recording && canStart;
+  // 按下停止到手機回報停下來之間（最多等 3 秒，沒停成就能再按）
+  const stopping = recording && now - stopAskedAt < 3000;
   const outdated = state.devices.filter((d) => d.online && isOlder(d.appVersion, state.latestAppVersion));
   // 拍照：倒數或拍攝中的，和還有沒有手機可以拍（沒在錄影、沒在拍照、相機開著、App 支援拍照）
   const capturing = state.photos.filter(isCapturing);
   const canPhoto = online.some((d) => canPhotoOn(d, state.files, state.photos));
-  // 每台都在錄影時，按不了的拍照鈕和開始鈕一樣收起來，拍照設定下面寫「停止錄影後才能拍照」
+  // 每台都在錄影時，按不了的拍照鈕收起來（原本的位置是 REC 讀數），拍照設定下面寫「停止錄影後才能拍照」
   const photoBlocked = busyReason('photo', state.devices, state.files, state.photos);
-  // 拍照中，拍照鈕變成取消鈕。兩種字疊在同一顆按鈕裡、只顯示一種，寬度一樣，換過去時頂列不會動
+  // 拍照中，拍照鈕變成取消鈕。兩種字疊在同一顆按鈕裡、只顯示一種，寬度一樣，換過去時頂列不會動。
+  // 剛換成取消的那一下先不收點擊（連點兩下拍照不會變成取消）；拍完換回來可以馬上再拍
   const shooting = capturing.length > 0;
   // 已經移除、但在這個專案裡還有影片的手機，也列出來（影片才不會像是不見了）
   const removed = state.removedDevices.map((r) => ({ ...r, online: false, status: {}, features: [], camera: null, removed: true }));
@@ -540,17 +567,10 @@ function App() {
       </div>
       <div class="transport">
         ${recInfo && html`<span class="rec-readout">${tr('top.rec', recInfo)}</span>`}
-        ${showStart &&
-        html`<button class="btn-rec" disabled=${!canStart || !connected} onClick=${() => start()} aria-keyshortcuts="R" title=${tr('top.key', { key: 'R' })}>
-          <span class="dot"></span>${tr('top.record')}<kbd>R</kbd>
-        </button>`}
-        <button class=${`btn-stop ${recording ? 'live' : ''}`} disabled=${!recording || !connected} onClick=${() => stop()} aria-keyshortcuts="S" title=${tr('top.key', { key: 'S' })}>
-          <span class="square"></span>${tr('top.stop')}<kbd>S</kbd>
-        </button>
         ${(shooting || photoBlocked !== 'recording') &&
         html`<button
           class=${`btn-photo ${shooting ? 'cancel' : ''}`}
-          disabled=${!connected || (!shooting && !canPhoto)}
+          disabled=${!connected || (shooting ? shotFlipped : !canPhoto)}
           onClick=${shooting ? cancelPhoto : () => takePhoto()}
           aria-label=${shooting ? tr('photo.cancel') : undefined}
           aria-keyshortcuts=${shooting ? 'Escape' : 'P'}
@@ -561,6 +581,22 @@ function App() {
             <span class=${shooting ? '' : 'off'}><span class="cross" aria-hidden="true"></span>${tr('photo.cancelShort')}<kbd>Esc</kbd></span>
           </span>
         </button>`}
+        ${startRest &&
+        html`<button class="btn-rec" disabled=${!connected} onClick=${() => start()} aria-keyshortcuts="R" title=${tr('top.key', { key: 'R' })}>
+          <span class="dot"></span>${tr('top.record')}<kbd>R</kbd>
+        </button>`}
+        <button
+          class=${`btn-main ${recording ? 'btn-stop' : 'btn-rec'}`}
+          disabled=${!connected || recFlipped || (recording ? stopping : !canStart)}
+          onClick=${recording ? stopAll : () => start()}
+          aria-keyshortcuts=${recording ? 'S' : 'R'}
+          title=${tr('top.key', { key: recording ? 'S' : 'R' })}
+        >
+          <span class="swap">
+            <span class=${recording ? 'off' : ''}><span class="dot"></span>${tr('top.record')}<kbd>R</kbd></span>
+            <span class=${recording ? '' : 'off'}><span class="square"></span>${tr('top.stop')}<kbd>S</kbd></span>
+          </span>
+        </button>
       </div>
       <div class="tools">
         <button class="btn-ghost btn-tool" aria-label=${tr('top.pair')} title=${tr('top.pair')} onClick=${() => setModal({ kind: 'pair' })}>
@@ -1226,6 +1262,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
           picked=${!!selection?.has(x.f.id)}
           onPick=${() => onToggleSelected(x.f.id)}
           run=${run}
+          notify=${notify}
         />`
       : html`<${PhotoItem}
           key=${x.e.id}
@@ -1235,6 +1272,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
           selected=${x.e.id === viewing?.id}
           onView=${() => viewPhoto(x.e)}
           onTrash=${() => onTrashPhotos(x.e.groupId)}
+          run=${run}
         />`;
   const [trimming, setTrimming] = useState(false);
   useEffect(() => setTrimming(false), [selected?.id]);
@@ -1525,7 +1563,7 @@ function PhotoControl({ state, status, recording, open, onToggle, onClose, run }
 }
 
 // 清單上的一組照片：單張或一次連拍。點了在監看區看，垃圾桶把這一次每台手機拍的一起移走
-function PhotoItem({ e, state, t, selected, onView, onTrash }) {
+function PhotoItem({ e, state, t, selected, onView, onTrash, run }) {
   const sep = tr('sep');
   const burst = e.mode === 'burst';
   let detail;
@@ -1558,11 +1596,21 @@ function PhotoItem({ e, state, t, selected, onView, onTrash }) {
     sync = ms === 0 ? tr('photoItem.syncSame', { name }) : tr(diff > 0 ? 'clip.syncLater' : 'clip.syncEarlier', { name, ms });
   }
   const viewable = e.received > 0;
-  return html`<li class=${`clip photo-item ${selected ? 'selected' : ''} ${viewable ? 'playable' : ''}`}>
-    <button class="clip-info clip-open" disabled=${!viewable} onClick=${onView} title=${viewable ? tr('photoItem.viewTitle') : undefined}>
-      <span class="clip-name" title=${burst ? joinPath(state, e.dir) : joinPath(state, e.dir, e.name)}>
-        ${first && html`<img class="photo-thumb" src=${`/photo/${e.id}/${first.index}`} alt="" loading="lazy" decoding="async" />`}${e.name}
-      </span>
+  return html`<li class=${`clip photo-item ${selected ? 'selected' : ''} ${viewable ? 'playable' : ''}`} onClick=${viewable ? onView : undefined}>
+    <div class="clip-info">
+      <div class="clip-title">
+        <button
+          class="clip-name clip-open"
+          disabled=${!viewable}
+          onClick=${(ev) => {
+            ev.stopPropagation();
+            onView();
+          }}
+          title=${`${burst ? joinPath(state, e.dir) : joinPath(state, e.dir, e.name)}${viewable ? `\n${tr('photoItem.viewTitle')}` : ''}`}
+        >
+          ${first && html`<img class="photo-thumb" src=${`/photo/${e.id}/${first.index}`} alt="" loading="lazy" decoding="async" />`}${e.name}
+        </button>
+      </div>
       <span class="clip-meta">
         <span class=${`chip ${PHOTO_CHIP[e.state]}`}>${tr(`photoState.${e.state}`)}</span>
         <span>${detail}</span>
@@ -1572,7 +1620,20 @@ function PhotoItem({ e, state, t, selected, onView, onTrash }) {
         </span>`}
         ${sync && html`<span class="clip-sync">${sync}</span>`}
       </span>
-    </button>
+    </div>
+    ${viewable &&
+    !isCapturing(e) &&
+    html`<button
+      class="clip-reveal"
+      title=${revealLabel(state)}
+      aria-label=${tr('clip.revealAria', { name: e.name, action: revealLabel(state) })}
+      onClick=${(ev) => {
+        ev.stopPropagation();
+        run(() => post('/api/open-folder', { photoId: e.id }));
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5v10a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5a1.5 1.5 0 0 0-1.5 2z" /></svg>
+    </button>`}
     ${!isCapturing(e) &&
     html`<button
       class="clip-trash"
@@ -2120,7 +2181,8 @@ function useTransferRate(bytes) {
   return { rate, idleMs: now - last.at };
 }
 
-function Clip({ f, state, selected, onPlay, onTrash, selecting, picked, onPick, run }) {
+function Clip({ f, state, selected, onPlay, onTrash, selecting, picked, onPick, run, notify }) {
+  const [renaming, setRenaming] = useState(false);
   const progress = f.size ? Math.min(1, f.receivedBytes / f.size) : null;
   const { rate, idleMs } = useTransferRate(f.receivedBytes);
   const sending = f.state === 'recording' || (f.state === 'finishing' && progress < 1);
@@ -2164,26 +2226,60 @@ function Clip({ f, state, selected, onPlay, onTrash, selecting, picked, onPick, 
     e.stopPropagation();
     onPick();
   };
-  const info = html`<span class="clip-name" title=${joinPath(state, f.dir, f.name)}>${f.name}</span>
-    <span class="clip-meta">
-      <span class=${`chip ${f.state}`}>${stateLabel(f.state)}</span>
-      <span>${detail}</span>
-      ${stalled && html`<span class="clip-warn">${tr('clip.stalled')}</span>`}
-      ${downgraded && html`<span class="clip-warn">${tr('clip.downgraded', { wanted: wanted.label, w: f.videoWidth, h: f.videoHeight })}</span>`}
-      ${f.micDroppedAt && f.startedAt && html`<span class="clip-warn">${tr('clip.micDropped', { at: fmtClock(f.micDroppedAt - f.startedAt) })}</span>`}
-      ${sync && html`<span class="clip-sync">${sync}</span>`}
-    </span>`;
+  const meta = html`<span class="clip-meta">
+    <span class=${`chip ${f.state}`}>${stateLabel(f.state)}</span>
+    <span>${detail}</span>
+    ${stalled && html`<span class="clip-warn">${tr('clip.stalled')}</span>`}
+    ${downgraded && html`<span class="clip-warn">${tr('clip.downgraded', { wanted: wanted.label, w: f.videoWidth, h: f.videoHeight })}</span>`}
+    ${f.micDroppedAt && f.startedAt && html`<span class="clip-warn">${tr('clip.micDropped', { at: fmtClock(f.micDroppedAt - f.startedAt) })}</span>`}
+    ${sync && html`<span class="clip-sync">${sync}</span>`}
+  </span>`;
   const peers = state.files.filter((g) => g.takeId === f.takeId && canTrash(g)).length;
+  // 傳完的影片可以改檔名（點兩下檔名，或按旁邊的筆）、在資料夾中顯示
+  const ready = !selecting && f.state === 'ready';
+  const fullPath = joinPath(state, f.dir, f.name);
+  const act = (fn) => (e) => {
+    e.stopPropagation();
+    fn();
+  };
   return html`<li
     class=${`clip ${selecting ? 'selecting' : ''} ${selected ? 'selected' : ''} ${playable ? 'playable' : ''} ${pickable ? 'pickable' : ''} ${picked ? 'picked' : ''}`}
-    onClick=${pickable ? onPick : undefined}
+    onClick=${pickable ? onPick : playable && !renaming ? onPlay : undefined}
   >
-    ${selecting
-      ? html`<button class="clip-check" role="checkbox" aria-checked=${picked} disabled=${!pickable} onClick=${pick} aria-label=${tr('clip.pick', { name: f.name })}></button>
-          <div class="clip-info">${info}</div>`
-      : html`<button class="clip-info clip-open" disabled=${!playable} onClick=${onPlay} title=${playable ? tr('clip.playTitle') : undefined}>
-          ${info}
+    ${selecting &&
+    html`<button class="clip-check" role="checkbox" aria-checked=${picked} disabled=${!pickable} onClick=${pick} aria-label=${tr('clip.pick', { name: f.name })}></button>`}
+    <div class="clip-info">
+      <div class="clip-title">
+        ${renaming
+          ? html`<${FileNameEditor} f=${f} notify=${notify} onClose=${() => setRenaming(false)} />`
+          : selecting
+            ? html`<span class="clip-name" title=${fullPath}>${f.name}</span>`
+            : html`<button
+                class="clip-name clip-open"
+                disabled=${!playable}
+                onClick=${act(onPlay)}
+                onDblClick=${ready ? act(() => setRenaming(true)) : undefined}
+                title=${ready ? `${fullPath}\n${tr('clip.nameTitle')}` : fullPath}
+              >
+                ${f.name}
+              </button>`}
+        ${ready &&
+        !renaming &&
+        html`<button class="clip-rename" title=${tr('clip.rename')} aria-label=${tr('clip.renameAria', { name: f.name })} onClick=${act(() => setRenaming(true))}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
         </button>`}
+      </div>
+      ${meta}
+    </div>
+    ${ready &&
+    html`<button
+      class="clip-reveal"
+      title=${revealLabel(state)}
+      aria-label=${tr('clip.revealAria', { name: f.name, action: revealLabel(state) })}
+      onClick=${act(() => run(() => post('/api/open-folder', { fileId: f.id })))}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5v10a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5a1.5 1.5 0 0 0-1.5 2z" /></svg>
+    </button>`}
     ${f.state !== 'failed' &&
     html`<button
       class=${`clip-mark ${f.marked ? 'on' : ''}`}
@@ -2212,6 +2308,54 @@ function Clip({ f, state, selected, onPlay, onTrash, selecting, picked, onPick, 
     ${f.state === 'recording' && html`<div class="clip-progress"><span class="streaming"></span></div>`}
     ${f.state === 'finishing' && html`<div class="clip-progress"><span style=${{ width: `${(progress ?? 0) * 100}%` }}></span></div>`}
   </li>`;
+}
+
+// 改影片的檔名：只改副檔名前面那一段，Enter 或點別的地方就存，Esc 取消。
+// 存不了（重複、不能用的符號）時：按 Enter 的留在原地繼續改，點別的地方的就放棄，不會被困在輸入框裡
+function FileNameEditor({ f, notify, onClose }) {
+  const dot = f.name.lastIndexOf('.');
+  const ext = dot > 0 ? f.name.slice(dot) : '';
+  const base = ext ? f.name.slice(0, dot) : f.name;
+  const [value, setValue] = useState(base);
+  const inputRef = useRef(null);
+  const done = useRef(false); // Enter 存完會關掉輸入框，關掉時的 blur 不要再存一次
+  // 輸入框一出現就選取整個檔名，馬上打字就是換掉它
+  useLayoutEffect(() => inputRef.current?.select(), []);
+
+  const commit = async (stay) => {
+    if (done.current) return;
+    const name = value.trim();
+    if (!name || name === base) return onClose();
+    done.current = true;
+    try {
+      await post(`/api/files/${f.id}/rename`, { name });
+    } catch (e) {
+      notify(e.message, 'error');
+      if (stay) return void (done.current = false);
+    }
+    onClose();
+  };
+
+  return html`<span class="clip-rename-box" onClick=${(e) => e.stopPropagation()}>
+    <input
+      ref=${inputRef}
+      class="clip-name-input"
+      value=${value}
+      maxlength="80"
+      spellcheck=${false}
+      aria-label=${tr('clip.renameInput')}
+      onInput=${(e) => setValue(e.target.value)}
+      onBlur=${() => commit(false)}
+      onKeyDown=${(e) => {
+        if (e.key === 'Enter') commit(true);
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          done.current = true;
+          onClose();
+        }
+      }}
+    />${ext && html`<span class="clip-ext">${ext}</span>`}
+  </span>`;
 }
 
 function NameEditor({ device, notify, id }) {

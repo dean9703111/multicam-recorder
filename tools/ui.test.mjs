@@ -1,5 +1,5 @@
 // 控制台畫面測試：開一個伺服器和兩支模擬手機（一支橫拿、一支直拿），用無頭 Chrome 實際操作控制台，
-// 檢查拍照相關的操作，和頂列在筆電寬度的排版。CI 在 Windows、macOS、Linux 上都會跑。
+// 檢查拍照相關的操作、頂列在筆電寬度的排版、開始和停止共用一顆按鈕時連點兩下不會誤觸，和影片清單的改檔名。CI 在 Windows、macOS、Linux 上都會跑。
 // 要有 ffmpeg（模擬手機錄影、拍照用）和 Chrome（Edge、Chromium 也可以；CHROME_PATH 可以指定）。
 // 找不到瀏覽器時，在自己的電腦上跳過，在 CI（有環境變數 CI）上算失敗。測試資料放在暫存資料夾，跑完就清掉。
 //
@@ -180,7 +180,23 @@ async function click(selector) {
   for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
 }
 
-const KEYS = { p: [80, 'KeyP'], r: [82, 'KeyR'], Escape: [27, 'Escape'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], Home: [36, 'Home'], End: [35, 'End'] };
+// 連點兩下（同一個位置，間隔 120 毫秒）：第二下會落在那個位置當時的東西上
+async function doubleClick(selector) {
+  const box = await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  assert.ok(box, `畫面上找不到 ${selector}`);
+  for (const clickCount of [1, 2]) {
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount });
+    if (clickCount === 1) await sleep(120);
+  }
+}
+
+const KEYS = { p: [80, 'KeyP'], r: [82, 'KeyR'], Enter: [13, 'Enter'], Escape: [27, 'Escape'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], Home: [36, 'Home'], End: [35, 'End'] };
 async function press(key) {
   const [keyCode, code] = KEYS[key];
   const text = key.length === 1 ? key : undefined;
@@ -202,6 +218,8 @@ const topbar = () =>
       height: Math.round(bar.getBoundingClientRect().height),
       overflow: bar.scrollWidth > bar.clientWidth + 1,
       rec: box('.btn-rec'),
+      main: box('.btn-main'),
+      stops: document.querySelectorAll('.btn-stop').length,
       photo: box('.btn-photo'),
       toolLabel: box('.tools .tool-label'),
       toolIcon: box('.tools .tool-icon'),
@@ -277,6 +295,7 @@ uiTest('top bar stays on one row from 1280 to 1920 wide, in Chinese and English'
       assert.ok(bar.height < ONE_ROW, `${at}：頂列應該排成一列，結果高 ${bar.height}px`);
       assert.ok(!bar.overflow, `${at}：頂列不應該超出視窗`);
       assert.ok(bar.rec?.shown && bar.photo?.shown, `${at}：開始錄影和拍照鈕都要看得到`);
+      assert.equal(bar.stops, 0, `${at}：沒在錄影時不應該有停止鈕`);
       // 窄的時候右邊三個工具只留圖示，名稱還是讀得到（螢幕報讀、滑過去的提示）
       if (width < ICON_TOOLS_BELOW) assert.ok(bar.toolIcon?.shown && !bar.toolLabel?.shown, `${at}：配對、設定應該只留圖示`);
       else assert.ok(bar.toolLabel?.shown && !bar.toolIcon?.shown, `${at}：配對、設定應該寫字`);
@@ -312,7 +331,7 @@ uiTest('top bar does not move or wrap while taking photos or recording', async (
     }
     await reset();
 
-    // 錄影中：開始鈕換成 REC，每台都在錄、拍不了照時拍照鈕也收起來，頂列不換行
+    // 錄影中：開始鈕在原地換成一樣大的停止鈕，每台都在錄、拍不了照時拍照鈕收起來（位置換成 REC 讀數），頂列不換行
     await click('.btn-rec');
     await waitForPage('開始錄影', `!!document.querySelector('.rec-readout')`, 30_000);
     for (const width of WIDTHS) {
@@ -321,11 +340,86 @@ uiTest('top bar does not move or wrap while taking photos or recording', async (
       const at = `${lang} ${width}px 錄影中`;
       assert.ok(bar.height < ONE_ROW, `${at}：頂列應該還是一列，結果高 ${bar.height}px`);
       assert.equal(bar.photo, null, `${at}：每台都在錄影時，拍照鈕應該收起來`);
+      assert.equal(bar.stops, 1, `${at}：錄影中要有停止鈕`);
+      assert.deepEqual(bar.main, idle[width].main, `${at}：停止鈕應該和開始錄影鈕同一個位置、一樣大`);
+      // 停止後拍照鈕回來的位置（閒置時量的）不能和停止鈕重疊，才不會多按一下就拍照
+      assert.ok(idle[width].photo.x + idle[width].photo.w <= bar.main.x, `${at}：拍照鈕不能出現在停止鈕的位置`);
     }
   }
   await reset();
   await useLanguage('zh-TW');
   await resize(1440);
+});
+
+uiTest('Record and Stop share one button: double-clicking either one does not undo it, and nothing starts by accident right after a stop', async () => {
+  await reset();
+  await resize(1440);
+  const counts = async () => {
+    const s = await serverState();
+    return { takes: new Set(s.files.map((f) => f.takeId)).size, photos: s.photos.length, recording: s.files.filter((f) => f.state === 'starting' || f.state === 'recording').length };
+  };
+  const before = await counts();
+
+  // 連點兩下開始：第二下落在剛換過來的停止鈕上，不能把剛開始的錄影停掉
+  await doubleClick('.btn-main');
+  await waitForPage('開始錄影', `!!document.querySelector('.rec-readout')`, 30_000);
+  await sleep(1500);
+  assert.equal((await counts()).recording, PHONES.length, '連點兩下開始錄影後，每台都應該還在錄');
+  await waitForPage('停止鈕可以按了', `!!document.querySelector('.btn-main.btn-stop:not(:disabled)')`);
+
+  // 連點兩下停止：按下去停止鈕就先灰掉，第二下沒有作用
+  await doubleClick('.btn-main');
+  assert.equal(await evaluate(`document.querySelector('.btn-main').disabled`), true, '按了停止，手機回報之前停止鈕應該先灰掉');
+  // 換回開始錄影的那一刻馬上再點：還在保護的時間內，不能又開始一段
+  await waitForPage('換回開始錄影', `!!document.querySelector('.btn-main.btn-rec')`, 30_000);
+  await click('.btn-main');
+  await waitFor('錄完、傳完', noRecording, 60_000);
+  await sleep(1500);
+  const after = await counts();
+  assert.equal(after.takes, before.takes + 1, '多按的那幾下不應該又開始一段');
+  assert.equal(after.recording, 0, '停止後不應該有手機在錄');
+  assert.equal(after.photos, before.photos, '停止後多按的那幾下不應該拍到照片');
+  await waitForPage('開始錄影可以按了', `!!document.querySelector('.btn-main.btn-rec:not(:disabled)')`);
+});
+
+uiTest('clips: double-clicking the name or the pencil renames the file on disk, bad names are refused, and every finished clip has a show-in-folder button', async () => {
+  await reset();
+  await waitFor('錄完、傳完', noRecording, 60_000);
+  const row = '.bay .clip:not(.photo-item):has(.clip-rename)';
+  await waitForPage('有傳完的影片', `!!document.querySelector(${JSON.stringify(row)})`, 60_000);
+  const firstName = () => evaluate(`document.querySelector(${JSON.stringify(row)} + ' .clip-name').textContent.trim()`);
+  const editing = () => evaluate(`document.activeElement?.classList.contains('clip-name-input') ? document.activeElement.value : null`);
+  const oldName = await firstName();
+  const file = (await serverState()).files.find((f) => f.name === oldName);
+  assert.ok(fs.existsSync(path.join(file.dir, oldName)), '改名前檔案應該在專案資料夾');
+
+  // 點兩下檔名：輸入框裡是副檔名前面那一段、已經選取，打字就換掉
+  await doubleClick(`${row} .clip-open`);
+  await waitFor('出現改檔名的輸入框', async () => (await editing()) !== null);
+  assert.equal(await editing(), oldName.replace(/\.mp4$/, ''), '輸入框裡應該是不含副檔名的檔名');
+  await send('Input.insertText', { text: '訪談 A機 第1段' });
+  await press('Enter');
+  await waitFor('清單上的檔名換了', async () => (await firstName()) === '訪談 A機 第1段.mp4');
+  assert.ok(fs.existsSync(path.join(file.dir, '訪談 A機 第1段.mp4')), '資料夾裡的檔案應該改成新的檔名');
+  assert.ok(!fs.existsSync(path.join(file.dir, oldName)), '舊檔名應該不在了');
+  assert.equal((await serverState()).files.find((f) => f.id === file.id).name, '訪談 A機 第1段.mp4');
+
+  // 檔名旁邊的筆：不能用的符號會被擋下，輸入框留著繼續改；Esc 放棄，檔名不變
+  await click(`${row} .clip-rename`);
+  await waitFor('按筆也出現輸入框', async () => (await editing()) !== null);
+  await send('Input.insertText', { text: 'a/b' });
+  await press('Enter');
+  await waitFor('不能用的符號有提醒', async () => /檔名不能有/.test((await toast())?.text ?? ''));
+  assert.equal(await editing(), 'a/b', '存不了時輸入框應該留著');
+  await press('Escape');
+  await waitFor('Esc 關掉輸入框', async () => (await editing()) === null);
+  assert.equal(await firstName(), '訪談 A機 第1段.mp4', '按 Esc 後檔名不變');
+  assert.ok(!(await evaluate(`!!document.querySelector('.rec-readout, .btn-photo.cancel')`)), '在輸入框裡打字不應該觸發快捷鍵');
+
+  // 每支傳完的影片、每組看得到的照片都有「在資料夾中顯示」的按鈕（不實際按，免得測試時打開檔案管理員）
+  const reveal = await evaluate(`[...document.querySelectorAll('.bay .clip:has(.chip.ready)')].map((li) => { const b = li.querySelector('.clip-reveal'); const r = b?.getBoundingClientRect(); return b ? [r.width, r.height, !!b.title, !!b.getAttribute('aria-label')] : null; })`);
+  assert.ok(reveal.length > 0 && reveal.every(Boolean), '每支傳完的影片和照片都要有資料夾按鈕');
+  for (const [w, h, title, label] of reveal) assert.ok(w >= 28 && h >= 28 && title && label, `資料夾按鈕至少 28×28、要有名稱，結果 ${w}×${h}`);
 });
 
 uiTest('while every phone is recording, P says why in one warning and the note under Photo explains it', async () => {

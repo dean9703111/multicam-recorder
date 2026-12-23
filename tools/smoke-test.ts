@@ -325,6 +325,8 @@ async function main(): Promise<void> {
       20_000,
     );
     assert((await api('POST', cameraUrl, automaticControls)).status === 409, '錄影鎖定時不能調整曝光或白平衡');
+    const live = (await state()).files.find((f: any) => !done.has(f.id));
+    assert((await api('POST', `/api/files/${live.id}/rename`, { name: '錄影中' })).status === 409, '還在錄的影片應該不能改檔名');
     await sleep(seconds * 1000);
     await ok('POST', '/api/record/stop', {});
     const files = await waitFor(
@@ -397,6 +399,27 @@ async function main(): Promise<void> {
   assert((await head.arrayBuffer()).byteLength === 100, 'Range 請求應該只回 100 個位元組');
   assert((await fetch(`${BASE}/media/${media.id}`, { headers: { Range: `bytes=${media.size}-` } })).status === 416, '超出範圍的 Range 應該回 416');
   step('播放影片的 Range 請求');
+
+  // 改檔名：只改這一支、副檔名不變，改完照樣能播；不能用的名稱、重複的檔名會被擋下，檔案和清單都不動
+  const renameUrl = `/api/files/${media.id}/rename`;
+  for (const bad of ['', '  ', 'a/b', 'a:b', '.hidden', 'end.', 'CON', 'x'.repeat(81)]) {
+    assert((await api('POST', renameUrl, { name: bad })).status === 400, `不合規的檔名應該被擋下：${JSON.stringify(bad)}`);
+  }
+  assert((await api('POST', renameUrl, { name: takes[1][0].name })).status === 409, '和資料夾裡其他影片同名應該被擋下');
+  assert((await api('POST', '/api/files/no-such-file/rename', { name: 'x' })).status === 404, '不認得的影片應該回 404');
+  assert(fs.existsSync(path.join(projectDir, media.name)), '被擋下的改名不應該動到檔案');
+  let renamed = await ok('POST', renameUrl, { name: '訪談 A機 第1段' });
+  assert(renamed.name === '訪談 A機 第1段.mp4', `改名後應該保留副檔名，結果是 ${renamed.name}`);
+  assert(fs.existsSync(path.join(projectDir, renamed.name)) && !fs.existsSync(path.join(projectDir, media.name)), '資料夾裡的檔案應該改成新的檔名');
+  // 連副檔名一起打、只改大小寫也可以
+  renamed = await ok('POST', renameUrl, { name: '訪談 a機 第1段.MP4' });
+  assert(renamed.name === '訪談 a機 第1段.mp4', `打了副檔名時應該用原本的副檔名，結果是 ${renamed.name}`);
+  assert(fs.readdirSync(projectDir).includes(renamed.name), '只改大小寫時，資料夾裡的檔名也要跟著改');
+  s = await state();
+  assert(s.files.find((f: any) => f.id === media.id)?.name === renamed.name, '清單上的檔名應該跟著改');
+  assert(s.files.find((f: any) => f.id === takes[0][0].id)?.name === takes[0][0].name, '同一段另一支手機的檔名不應該被改');
+  assert((await fetch(`${BASE}/media/${media.id}`, { headers: { Range: 'bytes=0-99' } })).status === 206, '改名後應該照樣能播');
+  step('影片改檔名（保留副檔名、只改一支），擋下不合規和重複的檔名、還在錄的影片');
 
   const trashed = takes[1];
   const r = await ok('POST', '/api/files/trash', { fileIds: trashed.map((f) => f.id) });

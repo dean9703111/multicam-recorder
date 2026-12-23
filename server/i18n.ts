@@ -148,6 +148,10 @@ const ZH: Record<string, Message> = {
   'files.trashFailed': '有 {count} 支影片沒有移到{trash}{reason}',
   'file.notFound': '找不到這支影片',
   'file.notReady': '影片還沒傳完',
+  'file.nameLength': '檔名要 1 到 80 個字',
+  'file.nameChars': '檔名不能有 / \\ : * ? " < > |，也不能用句點開頭或結尾',
+  'file.nameTaken': '這個資料夾已經有「{name}」了，請換一個檔名',
+  'file.renameFailed': '改檔名失敗：{error}',
   'path.notFound': '找不到 {path}',
   'take.notFound': '找不到這一段',
 
@@ -323,6 +327,10 @@ const EN: Record<string, Message> = {
   'files.trashFailed': (p) => `${p.count} ${p.count === 1 ? "clip couldn't" : "clips couldn't"} be moved to the ${p.trash}${p.reason ?? ''}`,
   'file.notFound': 'Clip not found.',
   'file.notReady': "This clip hasn't finished uploading.",
+  'file.nameLength': 'File names must be 1 to 80 characters.',
+  'file.nameChars': 'File names can\'t contain / \\ : * ? " < > | or start or end with a period.',
+  'file.nameTaken': '“{name}” already exists in this folder. Choose another name.',
+  'file.renameFailed': "Couldn't rename the clip: {error}",
   'path.notFound': 'Not found: {path}',
   'take.notFound': 'Take not found.',
 
