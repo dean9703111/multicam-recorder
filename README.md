@@ -90,7 +90,7 @@
 - **曝光與白平衡**：每台監看區展開「曝光／白平衡」，可調曝光補償（EV）、切換自動或手動白平衡，並用紅、綠、藍增益微調偏色；手機 App 也有同樣的調整入口，設定會同步並保存在手機。可調範圍依相機而定，不支援手動白平衡時會提示；鎖定曝光的錄影期間不能修改。
 - **多機畫面對齊**：選定一台基準手機，讓其他手機逐台對齊。在兩個畫面選取同一張灰卡或同一物體，可調整取樣範圍，再按「依畫面對齊曝光／白平衡」；系統分析即時畫面的亮度與色彩比例、最多修正 4 次，基準手機的設定保持原樣，也能還原上次校正前的設定。不同機型的色彩處理仍有差異，適合先用灰卡校正後再恢復構圖。
 - **各別變焦**：常用倍率的按鈕加上滑桿，每台各自設定；有超廣角或望遠鏡頭的手機會自動換鏡頭。
-- **構圖輔助框**：在手機預覽、即時畫面和播放器上疊一個 9:16、4:5 或 1:1 的框，架機時就照最後要出的比例構圖。
+- **構圖輔助框**：在手機預覽、即時畫面和播放器上疊一個 9:16、4:5 或 1:1 的框，架機時就照最後要出的比例構圖。腳架不好再挪的時候，**在控制台抓著框的邊或中間線往左右拖**，框和中間線會一起移到主角身上，每台各自記；點兩下回到正中間。
 - **輔助線**：上下各離邊 10% 一條橫線、正中間一條直線，半透明地疊在同樣的地方，方便對齊頭頂、字幕的位置和畫面中心。預設開，在「錄影規格」選單可以關掉。
 - **狀態一目瞭然**：每台的電量、溫度、剩餘空間、還能錄幾分鐘、傳輸速度。電腦的硬碟快滿、傳輸停住、手機斷線時都會直接提示。
 - **出問題馬上知道**：錄影中每台都有音量表。沒有聲音、爆音、外接麥克風鬆脫、手機太熱時，控制台上方會說清楚是哪一台、可以怎麼辦；空間或電量不夠錄完一段，按 `R` 時就先提醒。
@@ -339,6 +339,7 @@ npm start
 3. **看即時畫面構圖**：每台各自調變焦。需要的話，在「錄影規格」選單打開構圖輔助框：
    - 橫的那台選 9:16，可以看出之後從橫的畫面裁出直式時，主角會不會出框。
    - 直的那台選 4:5 或 1:1，可以看出 IG 貼文的裁切範圍。9:16 就是直的那台的整個畫面，所以直的那台不會畫框。
+   - 主角不在畫面正中間、手機又不好再挪時，在監看區抓著 9:16 框的邊或中間的直線往左右拖，框和中間線會一起移；最多移到貼齊畫面的邊，點兩下回到正中間。位移只記在控制台（每台各自記），手機螢幕上的框還是在正中間，錄下來的影片也不受影響。
 4. **開始錄影**：按 `R` 或「開始錄影」，每台的監看區都會切回即時畫面，原本在播的影片會停掉，可以直接確認現在拍到什麼。錄影中，上一段傳完也不會自動切去播放。
 5. **錄影中方向固定**：從按下開始到停止，方向都不會變，中途碰到手機也不會錄成一半直、一半橫。停止後，App 才會再跟著手機轉。
 6. **停止後馬上檢查**：每台的影片傳完會自動在監看區播放，直式影片會直著播，清單上也會標「直式」。覺得不錯就點星號，同一段的兩支會一起標記。
@@ -653,7 +654,7 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 - **Match camera images**: choose a reference and target, select the same gray card or object in both previews, and match exposure and white balance from the sampled image. Up to four corrections are applied to each target, with an option to restore its previous settings. Match targets one at a time. Camera processing varies, so use a gray card before reframing and expect some remaining differences.
 - **Live view and per-phone zoom**: about 5 fps for framing; pressing record always switches every monitor back to the live view. Phones with ultra-wide or telephoto lenses switch lenses automatically.
 - **Instant playback**: footage is uploaded while recording; after you stop, only the tail is sent and the file is verified chunk by chunk with SHA-256 against the phone's original.
-- **Framing guides**: optional 9:16, 4:5 or 1:1 guides on the phone preview, the live view and the dashboard player; the full frame is always recorded.
+- **Framing guides**: optional 9:16, 4:5 or 1:1 guides on the phone preview, the live view and the dashboard player; the full frame is always recorded. On the dashboard, **drag the guide or the center line sideways** to put it on your subject when the tripod is hard to move; each phone keeps its own position, and a double-click centers it again.
 - **Guide lines**: see-through lines 10% in from the top and bottom plus one down the middle, shown in the same places, for lining up headroom, caption space and the center. On by default; turn them off in **Recording settings**.
 - **Projects, marking and cleanup**: takes go into `<recording folder>/<project name>`; star the good takes (all angles together), delete a take with the trash button on its row, or move every unstarred take to the system Trash / Recycle Bin in one go. The notice after deleting has an **Open Trash** button, and **Put Back** (Windows: **Restore**) returns a clip to the project folder.
 - **Rename and reveal**: double-click a clip's name (or click the pencil next to it) to rename the file on disk, keeping the `.mp4` extension; the folder button on each row reveals that file in Finder or File Explorer.

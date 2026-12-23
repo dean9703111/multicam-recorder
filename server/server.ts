@@ -1088,6 +1088,7 @@ function snapshot() {
         name: d.name,
         model: d.model,
         zoom: d.zoom ?? 1,
+        guideShift: d.guideShift ?? 0,
         online: !!l,
         features: l?.features ?? [],
         camera: l?.camera ?? null,
@@ -1683,6 +1684,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // 手機會自己限制在它能用的範圍內，再回報實際的倍率
       d.zoom = Math.round(b.ratio * 100) / 100;
       send(d.id, { type: 'zoom', ratio: d.zoom });
+      save();
+      changed();
+      return sendJson(res, 200, { ok: true });
+    }
+    match = /^\/api\/devices\/([\w-]+)\/guide-shift$/.exec(p);
+    if (match) {
+      const d = db.devices.find((x) => x.id === match![1]);
+      if (!d) throw new HttpError(404, m('device.notFound'));
+      const b = await readJson<{ x?: number }>(req);
+      // 只影響控制台的監看區，手機離線、錄影中也可以改。最多到畫面的邊，實際能拖多遠由控制台照輔助框的寬度限制
+      if (typeof b.x !== 'number' || !(Math.abs(b.x) <= 0.5)) throw new HttpError(400, m('device.badGuideShift'));
+      const x = Math.round(b.x * 10000) / 10000;
+      if (x) d.guideShift = x;
+      else delete d.guideShift;
       save();
       changed();
       return sendJson(res, 200, { ok: true });

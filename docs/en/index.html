@@ -77,7 +77,7 @@
         "Audio meters and alerts while recording: silence, clipping, an unplugged mic, an overheating phone",
         "Footage uploaded while recording and verified with SHA-256",
         "USB and headset-jack external microphones",
-        "Framing guides (9:16, 4:5, 1:1)",
+        "Framing guides (9:16, 4:5, 1:1), draggable sideways on the dashboard",
         "Guide lines (10% from top and bottom, center line)",
         "Projects, starred takes and one-click cleanup to the Trash",
         "Rename clips in the list and reveal any file in Finder or File Explorer with one click",
@@ -107,7 +107,7 @@
       "url": "https://deanlin.net/multicam-recorder/en/",
       "name": "MultiCam Recorder｜Free multi-camera recording with Android phones",
       "inLanguage": "en",
-      "dateModified": "2026-12-23",
+      "dateModified": "2026-12-24",
       "about": { "@id": "https://deanlin.net/multicam-recorder/#app" },
       "isPartOf": { "@type": "WebSite", "name": "Dean Lin", "url": "https://deanlin.net/" }
     },
@@ -406,7 +406,7 @@
       <div class="cards three">
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8 21h8M12 17.5V21"/><circle cx="17" cy="8.5" r="1.7" fill="currentColor" stroke="none"/></svg></div><h3>Live view</h3><p>About 5 frames per second from each phone for framing. Pressing record always switches every monitor back to the live view.</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5.5 5.5M10.5 7.5v6M7.5 10.5h6"/></svg></div><h3>Per-phone zoom</h3><p>Presets and a slider for each phone; phones with ultra-wide or telephoto lenses switch lenses automatically.</p></article>
-        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 8V5a2.5 2.5 0 0 1 2.5-2.5h3M16 2.5h3A2.5 2.5 0 0 1 21.5 5v3M21.5 16v3a2.5 2.5 0 0 1-2.5 2.5h-3M8 21.5H5A2.5 2.5 0 0 1 2.5 19v-3"/><rect x="9" y="6" width="6" height="12" rx="1"/></svg></div><h3>Framing guides</h3><p>9:16, 4:5 or 1:1 guides on the phone preview, the live view and the player; the full frame is always recorded.</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 8V5a2.5 2.5 0 0 1 2.5-2.5h3M16 2.5h3A2.5 2.5 0 0 1 21.5 5v3M21.5 16v3a2.5 2.5 0 0 1-2.5 2.5h-3M8 21.5H5A2.5 2.5 0 0 1 2.5 19v-3"/><rect x="9" y="6" width="6" height="12" rx="1"/></svg></div><h3>Framing guides</h3><p>9:16, 4:5 or 1:1 guides on the phone preview, the live view and the player; the full frame is always recorded. Drag the guide or center line sideways on the dashboard when the tripod is hard to move.</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="7.5" width="16" height="9" rx="2"/><path d="M21.5 10.5v3"/><rect x="5" y="10" width="7.5" height="4" rx="1" fill="currentColor" stroke="none"/></svg></div><h3>Status at a glance</h3><p>Battery, temperature, free space, minutes left and transfer speed, plus warnings for low disk space, stalled uploads and lost phones.</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></div><h3>Exposure and white balance</h3><p>Set EV compensation and automatic or manual white balance per phone, then fine-tune with red, green and blue gains. Settings sync and are saved on the phone.</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="8" height="11" rx="1.5"/><rect x="13.5" y="6.5" width="8" height="11" rx="1.5"/><path d="M9 3h6M9 21h6"/></svg></div><h3>Match camera images</h3><p>Pick a reference phone, select the same gray card in both previews, and match the other phones' exposure and color to it, even across brands.</p></article>
@@ -874,7 +874,7 @@ npm start</pre></div><p>If you downloaded v0.5.0 or earlier as a ZIP, install Gi
         </ul>
       </div>
     </div>
-    <p class="fine">MIT license・Made by <a href="https://deanlin.net/about/">Dean Lin</a>・Last updated 2026-12-23 (v0.6.5)</p>
+    <p class="fine">MIT license・Made by <a href="https://deanlin.net/about/">Dean Lin</a>・Last updated 2026-12-24 (v0.6.5)</p>
   </div>
 </footer>
 <script src="../assets/site.js" defer></script>

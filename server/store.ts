@@ -39,6 +39,7 @@ export interface Device {
   name: string; // 顯示名稱，也用在檔名
   pairedAt: number;
   zoom?: number; // 變焦倍率，手機連上時套用
+  guideShift?: number; // 監看區的輔助框和中間線往右移了多少（畫面寬度的比例，負的往左），沒有就是正中間
   address?: string; // 配對時手機連的電腦位址（例如 192.168.1.20:8787），電腦的 IP 換了就要重新配對
   fileLimitBytes?: number; // 這支手機單一影片的大小上限（碰到過才知道），開始前會提醒
 }

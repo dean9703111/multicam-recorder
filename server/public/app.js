@@ -2,7 +2,7 @@ import { html, render, useEffect, useLayoutEffect, useRef, useState } from '/ven
 import { samplePixels, difference, matchControls } from '/color-match.js';
 import { getLang, listJoin, resolveLang, setLang, tr } from '/i18n.js';
 import { beautyMissing, beautyOn, busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
-import { guideLines, guideStyle } from '/guide.js';
+import { clampGuideShift, guideLines, guideStyle } from '/guide.js';
 
 // 介面文字都在 i18n.js；這裡的 tr(key) 依目前的語言取字
 const stateLabel = (s) => tr(`state.${s}`);
@@ -1224,8 +1224,42 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
   const selected = files.find((f) => f.id === selectedId && f.state === 'ready');
   // 監看區的方向：看照片、播影片時照那張照片或那支影片，看即時畫面時照手機現在怎麼拿（舊版 App 沒有回報，當成橫的）
   const portrait = (viewing ? viewing.orientation : selected ? selected.orientation : device.status.orientation) === 'portrait';
-  const guideBox = guideStyle(state.settings.guide, portrait ? 9 / 16 : 16 / 9);
-  const lines = guideLines(state.settings.guideLines);
+  const frameRatio = portrait ? 9 / 16 : 16 / 9;
+  const guideBox = guideStyle(state.settings.guide, frameRatio);
+  // 輔助框和中間的直線可以一起往左右拖，每台各自記。拖的時候先照手上的位置畫，放開才存；存好、控制台收到新的狀態再換回來，中間不會跳一下
+  const [guideDrag, setGuideDrag] = useState(null);
+  const guideGrab = useRef(null);
+  useEffect(() => setGuideDrag(null), [device.guideShift]);
+  const guideShift = clampGuideShift(guideDrag ?? device.guideShift, state.settings.guide, frameRatio);
+  const lines = guideLines(state.settings.guideLines, guideShift);
+  const boxWidth = guideBox?.width ? parseFloat(guideBox.width) : 0;
+  // 抓得到的地方：中間的直線，和輔助框的左右兩邊
+  const guideGrabs = [...lines.vertical, ...(boxWidth ? [50 + guideShift * 100 - boxWidth / 2, 50 + guideShift * 100 + boxWidth / 2] : [])];
+  const saveGuideShift = async (x) => {
+    setGuideDrag(x);
+    if (x === device.guideShift) return setGuideDrag(null);
+    try {
+      await post(`/api/devices/${device.id}/guide-shift`, { x });
+    } catch (e) {
+      notify(e.message, 'error');
+      setGuideDrag(null);
+    }
+  };
+  const guideDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    guideGrab.current = { x: e.clientX, from: guideShift, width: e.currentTarget.parentElement.clientWidth };
+  };
+  const guideMove = (e) => {
+    const g = guideGrab.current;
+    if (g) setGuideDrag(clampGuideShift(g.from + (e.clientX - g.x) / g.width, state.settings.guide, frameRatio));
+  };
+  const guideUp = () => {
+    if (!guideGrab.current) return;
+    guideGrab.current = null;
+    if (guideDrag != null) saveGuideShift(guideDrag);
+  };
   useEffect(() => {
     const idle = videoRef.current?.paused ?? true;
     const fresh = prevLatest.current !== undefined && latestReady && latestReady !== prevLatest.current;
@@ -1378,7 +1412,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
       </div>
       ${recording && device.features.includes('audio') && html`<${AudioMeter} device=${device} />`}
 
-      <div class=${`monitor ${portrait ? 'portrait' : ''}`}>
+      <div class=${`monitor ${portrait ? 'portrait' : ''} ${guideDrag != null ? 'guide-moving' : ''}`}>
         ${viewing
           ? html`<img class="still" src=${`/photo/${viewing.id}/${photoView.index}`} alt=${shotName(viewing, photoView.index)} />`
           : selected
@@ -1393,9 +1427,23 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
             ></video>`
           : html`<${LiveView} device=${device} />`}
         ${guideBox &&
-        html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${guideBox}><span>${state.settings.guide}</span></div>`}
+        html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${boxWidth ? { ...guideBox, left: `${50 + guideShift * 100}%` } : guideBox}>
+          <span>${state.settings.guide}</span>
+        </div>`}
         ${lines.horizontal.map((y) => html`<div class="guide-line horizontal" style=${{ top: `${y}%` }}></div>`)}
         ${lines.vertical.map((x) => html`<div class="guide-line vertical" style=${{ left: `${x}%` }}></div>`)}
+        ${guideGrabs.map(
+          (x) => html`<div
+            class=${`guide-grab ${selected && !viewing ? 'over-player' : ''}`}
+            style=${{ left: `${x}%` }}
+            title=${tr('guide.dragTitle')}
+            onPointerDown=${guideDown}
+            onPointerMove=${guideMove}
+            onPointerUp=${guideUp}
+            onPointerCancel=${guideUp}
+            onDblClick=${() => saveGuideShift(0)}
+          ></div>`,
+        )}
         ${shooting && html`<${PhotoOverlay} e=${shooting} t=${t} />`}
       </div>
       ${viewing

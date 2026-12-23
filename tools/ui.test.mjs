@@ -197,6 +197,21 @@ async function doubleClick(selector) {
 }
 
 const KEYS = { p: [80, 'KeyP'], r: [82, 'KeyR'], Enter: [13, 'Enter'], Escape: [27, 'Escape'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], Home: [36, 'Home'], End: [35, 'End'] };
+// 按住滑鼠左鍵從一個元素的中心水平拖 dx 像素再放開
+async function dragBy(selector, dx) {
+  const box = await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  assert.ok(box, `畫面上找不到 ${selector}`);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= 4; i++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + (dx * i) / 4, y: box.y, button: 'left', buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + dx, y: box.y, button: 'left', clickCount: 1 });
+}
+
 async function press(key) {
   const [keyCode, code] = KEYS[key];
   const text = key.length === 1 ? key : undefined;
@@ -645,6 +660,64 @@ uiTest('guide lines: 10% in from the top and bottom plus a center line on both p
   await waitFor('輔助線打開', async () => (await serverState()).settings.guideLines === true);
   await waitForPage('輔助線回來了', `document.querySelectorAll('.bay .monitor .guide-line').length === 6`);
   await press('Escape');
+});
+
+uiTest('the framing guide drags sideways with the center line, per phone, stops at the edge of the frame, and a double-click centers it', async () => {
+  await reset();
+  await useLanguage('zh-TW');
+  const before = (await serverState()).settings;
+  await settings({ guide: '9:16', guideLines: true });
+  // 每台監看區裡面（不含邊框）的寬度，輔助框的左右邊、中間直線、上下橫線的位置（像素，相對畫面的左上角），和抓得到的地方有幾個
+  const measure = () =>
+    evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
+      const r0 = m.getBoundingClientRect();
+      const x0 = r0.x + m.clientLeft, y0 = r0.y + m.clientTop;
+      const box = m.querySelector('.guide:not(.wide)')?.getBoundingClientRect();
+      const line = m.querySelector('.guide-line.vertical').getBoundingClientRect();
+      return {
+        portrait: m.classList.contains('portrait'),
+        w: m.clientWidth,
+        box: box ? { left: box.left - x0, right: box.right - x0 } : null,
+        line: line.x + line.width / 2 - x0,
+        horizontal: [...m.querySelectorAll('.guide-line.horizontal')].map((l) => { const r = l.getBoundingClientRect(); return r.y + r.height / 2 - y0; }),
+        grabs: m.querySelectorAll('.guide-grab').length,
+      };
+    })`);
+  const land = (list) => list.find((m) => !m.portrait);
+  const port = (list) => list.find((m) => m.portrait);
+  await waitForPage('橫拿那台有 9:16 的輔助框', `!!document.querySelector('.bay .monitor:not(.portrait) .guide')`);
+  const start = await measure();
+  assert.equal(land(start).grabs, 3, '橫拿：中間線和輔助框的左右兩邊都抓得到');
+  assert.equal(port(start).grabs, 1, '直拿的 9:16 就是整個畫面，只有中間線可以拖');
+  assert.ok(Math.abs((land(start).box.left + land(start).box.right) / 2 - land(start).w / 2) <= 1.5, '一開始輔助框在正中間');
+
+  // 抓著輔助框的右邊往右拖 80 px：框和中間線一起移 80 px，上下的橫線不動，另一台也不動
+  const landDevice = (await serverState()).devices.find((d) => d.status.orientation !== 'portrait');
+  const shiftNow = async () => (await serverState()).devices.find((d) => d.id === landDevice.id).guideShift;
+  await evaluate(`(() => { const g = document.querySelectorAll('.bay .monitor:not(.portrait) .guide-grab'); g[0].setAttribute('data-test', 'grab-center'); g[2].setAttribute('data-test', 'grab-right'); })()`);
+  await dragBy('[data-test=grab-right]', 80);
+  await waitFor('位移存進電腦', async () => Math.abs((await shiftNow()) - 80 / land(start).w) < 0.004);
+  const moved = await measure();
+  assert.ok(Math.abs(land(moved).line - (land(start).line + 80)) <= 2, `中間線應該跟著右移 80 px，結果移了 ${(land(moved).line - land(start).line).toFixed(1)} px`);
+  assert.ok(Math.abs(land(moved).box.left - (land(start).box.left + 80)) <= 2 && Math.abs(land(moved).box.right - (land(start).box.right + 80)) <= 2, '輔助框的左右兩邊應該一起右移 80 px');
+  assert.ok(Math.abs((land(moved).box.left + land(moved).box.right) / 2 - land(moved).line) <= 1.5, '中間線應該還在輔助框的正中間');
+  assert.deepEqual(land(moved).horizontal.map(Math.round), land(start).horizontal.map(Math.round), '上下的橫線不應該動');
+  assert.ok(Math.abs(port(moved).line - port(start).line) <= 0.5, '另一台的中間線不應該跟著動');
+  // 存好、控制台收到新的狀態之後，位置不會跳回去
+  await sleep(600);
+  assert.ok(Math.abs(land(await measure()).line - land(moved).line) <= 1, '存好之後輔助線應該留在放開的位置');
+
+  // 抓著中間線一路往右拖：輔助框停在畫面的右邊，不會出去
+  await dragBy('[data-test=grab-center]', 3000);
+  await waitFor('位移停在最右邊', async () => (await shiftNow()) > 0.33);
+  const edge = land(await measure());
+  assert.ok(Math.abs(edge.box.right - edge.w) <= 1.5, `輔助框的右邊應該貼齊畫面的右邊（${edge.w}px），結果 ${edge.box.right.toFixed(1)}px`);
+
+  // 點兩下回到正中間
+  await doubleClick('[data-test=grab-center]');
+  await waitFor('位移回到 0', async () => (await shiftNow()) === 0);
+  await waitForPage('輔助框回到正中間', `(() => { const m = document.querySelector('.bay .monitor:not(.portrait)'); const l = m.querySelector('.guide-line.vertical').getBoundingClientRect(); const r = m.getBoundingClientRect(); return Math.abs(l.x + l.width / 2 - (r.x + r.width / 2)) <= 1.5; })()`);
+  await settings({ guide: before.guide, guideLines: before.guideLines });
 });
 
 uiTest('the dashboard had no script errors', () => {

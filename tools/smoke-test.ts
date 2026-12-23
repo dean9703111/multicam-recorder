@@ -303,6 +303,20 @@ async function main(): Promise<void> {
   await ok('POST', '/api/settings', { guideLines: true });
   step('輔助線預設開、可以開關，不是開或關的值會被擋下');
 
+  // 輔助框的左右位移：每台各自記，只能是 -0.5 到 0.5 的數字
+  const shiftOf = async (id: string) => (await state()).devices.find((d: any) => d.id === id).guideShift;
+  assert((await shiftOf(devices[0].id)) === 0, '輔助框預設應該在正中間');
+  for (const bad of ['0.1', 0.6, -0.6, null, undefined]) {
+    assert((await api('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: bad })).status === 400, `輔助框位移 ${JSON.stringify(bad)} 應該被擋下`);
+  }
+  assert((await api('POST', '/api/devices/nope/guide-shift', { x: 0.1 })).status === 404, '沒有這支手機應該回 404');
+  await ok('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: 0.2 });
+  assert((await shiftOf(devices[0].id)) === 0.2, '輔助框的位移應該存起來');
+  assert((await shiftOf(devices[1].id)) === 0, '另一台的輔助框不應該跟著動');
+  await ok('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: 0 });
+  assert((await shiftOf(devices[0].id)) === 0, '輔助框應該可以移回正中間');
+  step('輔助框的左右位移每台各自記，不合規的值會被擋下');
+
   // 人像設定：臉部優先預設開、鎖定曝光預設關；打開鎖定曝光再錄，錄影中不能改
   s = await state();
   assert(s.settings.facePriority && !s.settings.lockExposure, '人像設定的預設應該是臉部優先開、鎖定曝光關');

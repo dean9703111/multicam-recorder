@@ -23,7 +23,7 @@
 - 和 Blackmagic Camera 的差別：Blackmagic Camera 有手動 ISO、快門，也能遙控多支手機，但 Android 版只支援指定機型、原檔留在各支手機；多機錄影任何 Android 12 以上的手機都能用、用電腦瀏覽器控制，錄完檔案已經在電腦裡（2026 年 10 月查證）。Unlike Blackmagic Camera, it works with any Android 12+ phone and the footage ends up on the computer.
 - 安全：App 只連到配對的電腦，不會把影片傳到網際網路；正式版 APK 的簽章憑證 SHA-256 指紋是 851e9e8652eceeeb10277a3a92b9defcc25150e5e1566ede4495de85990552f4。The release APK's signing certificate SHA-256 fingerprint is 851e9e8652eceeeb10277a3a92b9defcc25150e5e1566ede4495de85990552f4.
 - 不是直播工具：不把畫面即時串流到網路，適合錄完要剪輯的拍攝（訪談、Podcast、課程、講座、產品拍攝）。It is not a live-streaming tool.
-- 其他：外接 USB／耳機孔麥克風、構圖輔助框（9:16、4:5、1:1）、輔助線（上下 10%、中間直線）、專案資料夾、標記好的段落、一鍵把沒標記的移到垃圾桶。
+- 其他：外接 USB／耳機孔麥克風、構圖輔助框（9:16、4:5、1:1，在控制台可以連同中間線往左右拖，每台各自記）、輔助線（上下 10%、中間直線）、專案資料夾、標記好的段落、一鍵把沒標記的移到垃圾桶。
 - 介面：繁體中文和英文（控制台、配對網頁、手機 App），跟著瀏覽器和手機的語言。The dashboard, pairing page and phone app are available in English and Traditional Chinese.
 
 ## Website
