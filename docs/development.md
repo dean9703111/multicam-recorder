@@ -123,8 +123,10 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 - `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒和美顏標籤什麼時候顯示、哪幾台不支援美顏、看連拍時的按鍵。
 - `npm run test:guide`（[`tools/guide.test.mjs`](../tools/guide.test.mjs)）：監看區上的構圖輔助（[`server/public/guide.js`](../server/public/guide.js)），例如輔助線在上下 10%、中間 50%，直拿橫拿都一樣，關掉時沒有線；輔助框貼齊的方向。
 - `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的），和輔助線在直拿、橫拿時的位置（`GuideLinesTest.kt`）。
-- `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 20 秒：
+- `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 1 分鐘：
   - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著。
+  - 「開始錄影」和「停止」是同一顆按鈕：沒在錄影時沒有停止鈕，錄影中停止鈕和開始鈕同一個位置、一樣大，拍照鈕回來的位置不會和它重疊。連點兩下開始不會馬上被停掉；按了停止，按鈕先灰掉，換回開始的那一刻再點也不會又開始一段或拍到照片。
+  - 影片清單：點兩下檔名或按旁邊的筆改檔名，資料夾裡的檔案跟著改；不能用的符號會被擋下、輸入框留著，`Esc` 放棄；每支傳完的影片和照片都有「在資料夾中顯示」的按鈕。
   - 在拍照選單設定美顏的兩項等級，頂列出現「美顏」標籤（滑過去看得到等級），不支援美顏的手機寫在美顏那一組裡；拍下的照片只有支援的那台標成美顏，滑過去看得到當時的等級。
   - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
   - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
@@ -273,7 +275,7 @@ llms.txt                   給 AI 工具讀的專案摘要
 - **示意圖**（how-it-works、pairing、phone-app、phone-app-portrait、use-cases、network、social-preview）的原稿都在 [`docs/mockups.html`](mockups.html)，英文版在 [`docs/mockups-en.html`](mockups-en.html)，**版面要兩份一起改**。在專案根目錄執行 `python3 -m http.server`，打開 <http://localhost:8000/docs/mockups.html>，用裝置像素比 1.5 把每個 section 各自截圖存到 `docs/images/`（social-preview 用 1 倍，剛好 1280×640）。截出來的上下邊緣如果多了一條灰線（section 的高度有小數），裁掉再存。
 - **對比圖**（compare-sync、compare-pixels、compare-face-priority、compare-exposure-lock、compare-upload、compare-streaming）是從產品網站的中文頁截的：視窗 1440 寬、裝置像素比 1.5、開啟「減少動態效果」讓動畫直接停在最後一格，再各自截那個區塊。compare-streaming 截之前，先把左邊那張設成訊號變差的樣子（畫面模糊、方格、「畫質下降」、Wi-Fi 剩一格）。
 - **影片封面**（video、video-en）是產品網站「影片介紹」那一段的 `.video` 元素（點之前的封面），中文頁和英文頁各截一張：視窗 1440 寬、裝置像素比 1.5。網站上的封面是 HTML 和 CSS 畫的，點了才換成 YouTube 的播放器（`assets/site.js`），所以改了封面的文字，兩張圖都要重截。
-- **控制台的截圖**（console、spec-guide、portrait-settings、trim、select-trash、setup）是用模擬手機實際操作截的；spec-guide 的視窗是 1440×760（英文的選單比較長，開到 1440×800，選單才不會被切掉）；portrait-settings 是規格選單「人像」那一段的放大特寫：視窗開成 2160×1140（英文 2160×1200）、`html` 設 `zoom: 1.5`，把選單裡「人像」以外的組藏起來（`.spec-group:not(:last-child) { display: none }`），再只截 `.spec-menu` 這個元素。console 是錄到 30 幾秒時截的，頂列會有 REC 計時、每台有音量表。電腦的硬碟空間不夠時，控制台上方會出現提醒，截圖前可以先把 `.alerts` 藏起來。
+- **控制台的截圖**（console、spec-guide、portrait-settings、trim、select-trash、setup）是用模擬手機實際操作截的；spec-guide 的視窗是 1440×760（英文的選單比較長，開到 1440×800，選單才不會被切掉）；portrait-settings 是規格選單「人像」那一段的放大特寫：視窗開成 2160×1140（英文 2160×1200）、`html` 設 `zoom: 1.5`，把選單裡「人像」以外的組藏起來（`.spec-group:not(:last-child) { display: none }`），再只截 `.spec-menu` 這個元素。console 是錄到 30 幾秒時截的，頂列會有 REC 計時、每台有音量表；視窗開成 1800×1200、裝置像素比 0.8（輸出剛好 1440×960），下方的影片清單才拍得進來，清單裡要有一段錄完的，看得到改檔名的筆和資料夾按鈕。電腦的硬碟空間不夠時，控制台上方會出現提醒，截圖前可以先把 `.alerts` 藏起來。
 - **英文版的圖**檔名後面加 `-en`（例如 `console-en.png`），英文網站和 README 的英文段落用這些。控制台的截圖照同樣的步驟，只是把控制台切到英文、模擬手機加上 `--lang en`。中文版沒有對應英文圖的（trim、select-trash、對比圖）只用在 README 的中文段落。
 - 截圖裡不要出現自己電腦的使用者名稱或私人路徑，例如錄影資料夾的完整路徑。用 CSS 換掉顯示的文字（例如 `.setup code { font-size: 0 } .setup code::before { content: "~/Movies/MultiCamRecorder" }`），直接改 DOM 的文字會在畫面重繪時被換回來。視窗有捲軸時加上 `* { scrollbar-width: none }`，版面才是完整的寬度。
 - `social-preview.png`（1280×640）是分享連結時顯示的預覽圖，要到 GitHub 專案的 **Settings → General → Social preview** 手動上傳；`social-preview-en.png` 是英文網站的分享預覽圖。

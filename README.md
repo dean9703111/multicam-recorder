@@ -5,8 +5,8 @@
 <h1 align="center">MultiCam Recorder｜多機錄影</h1>
 
 <p align="center">
-  <b>免費開源的手機多機位錄影工具：用電腦一鍵遙控多支 Android 手機同步錄影</b><br>
-  即時畫面・手機原生 4K・臉部優先・直式＋橫式同時錄・邊錄邊傳回電腦・支援 macOS／Windows
+  <b>免費開源的手機多機位錄影工具：用電腦一鍵遙控多支 Android 手機同步錄影、同步拍照</b><br>
+  即時畫面・手機原生 4K・臉部優先・直式＋橫式同時錄・同步拍照與連拍・邊錄邊傳回電腦・支援 macOS／Windows
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 ## 多機錄影是什麼？
 
-**多機錄影（MultiCam Recorder）是一套免費、開源的多機位錄影工具，把手邊的 Android 手機變成可以同步錄影的攝影機。** 在電腦（macOS 或 Windows）上打開網頁控制台，就能同時看到每支手機的即時畫面、各自調整變焦，按一個鍵讓所有手機在同一刻開始錄影。
+**多機錄影（MultiCam Recorder）是一套免費、開源的多機位錄影工具，把手邊的 Android 手機變成可以同步錄影的攝影機。** 在電腦（macOS 或 Windows）上打開網頁控制台，就能同時看到每支手機的即時畫面、各自調整變焦，按一個鍵讓所有手機在同一刻開始錄影；也能讓所有手機**同一刻拍照、連拍**。
 
 影片是在每支手機上**用手機原生畫質錄的，最高 4K**，錄影中就一邊傳回電腦，停止後很快就能在電腦上播放檢查。整個過程只用家裡或辦公室的 **Wi-Fi 區域網路**，**不需要雲端帳號，影片也不會上傳到網路**。
 
@@ -65,12 +65,13 @@
 - **同時做長影片和短影音**：一台橫拿錄 YouTube 用的 16:9，一台直拿錄 Reels、Shorts、TikTok 用的 9:16，一次錄好兩種版本。[詳細做法](#使用情境一次錄好長影片和短影音)
 - **課程、講座**：一台在後面拍全景，一台在側邊拍講者和白板。
 - **產品拍攝、開箱**：正面、正上方俯拍、側面特寫同時錄，最多可以接 10 台手機。
+- **多角度同步拍照**：產品照、活動合照、跳躍或揮桿的瞬間，按一次 `P`，每台手機在同一刻按下快門；連拍可以抓表情和動作，照片直接傳回電腦。
 
 ## 功能特色
 
 **錄影**
 
-- **一鍵同步開始、停止**：按 `R` 全部開始、`S` 全部停止，也能單獨控制某一台。開始前電腦會先和每台手機對時，約好同一刻一起開始，清單上會顯示各台實際的開始時間差。
+- **一鍵同步開始、停止**：按 `R` 全部開始、`S` 全部停止，也能單獨控制某一台。開始前電腦會先和每台手機對時，約好同一刻一起開始，清單上會顯示各台實際的開始時間差。「開始錄影」和「停止」是**同一顆按鈕**，錄影中才在原地換成停止；連點兩下、或剛好在自動停止的那一刻去按，都不會變成又錄一段或誤拍一張照片。
 - **手機原生畫質**：4K、2K、1080p、720p 可選，所有手機一起套用。單段上限可以自己設 10～90 分鐘，剩 3 分鐘時網頁和手機都會提醒。
 - **直式、橫式都能錄**：手機橫拿錄 16:9、直拿錄 9:16，App 會自動跟著手機轉，錄影中鎖住方向。
 - **人像設定**：「臉部優先」預設開啟，對焦、曝光、白平衡都以人臉為準；也可以在錄影時鎖定曝光、白平衡和對焦，亮度、顏色和對焦都不會錄到一半變掉。這些都交給手機的相機處理，**畫質和解析度都不變**。[詳細說明](#人像設定臉部優先鎖定曝光)
@@ -98,7 +99,7 @@
 
 - **錄完馬上看**：錄影中就邊錄邊傳，停止後只要補最後一小段，再用 SHA-256 分段比對，確認和手機上的檔案一模一樣，就能在網頁播放原檔。短片幾秒內就好，30 分鐘的 4K 大約多等十幾秒。
 - **斷線也不怕**：Wi-Fi 斷掉時手機照常錄影，連回來會自動續傳。
-- **用專案整理**：開錄前先選專案，影片會存進「錄影資料夾／專案名稱」，檔名是時間加手機名稱，例如 `20261020_143005_ROG6D.mp4`，同一段的檔案會排在一起。
+- **用專案整理**：開錄前先選專案，影片會存進「錄影資料夾／專案名稱」，檔名是時間加手機名稱，例如 `20261020_143005_ROG6D.mp4`，同一段的檔案會排在一起。傳完的影片**點兩下檔名（或按旁邊的筆）就能改檔名**，每一列的資料夾按鈕會在 Finder／檔案總管裡直接選到那個檔案。
 - **標記好的段落、一次清掉其他的**：點星號標記好的段落，同一段的每台手機一起標記；每一列右邊的垃圾桶可以刪掉那一段，沒標記的也能一鍵全部移到垃圾桶（Windows 是資源回收筒），刪錯了也救得回來。
 - **裁掉頭尾**：在有縮圖的時間軸上拖拉開頭和結尾，同一段的每台手機一起裁，另存成檔名加 `_1` 的新檔，原本的影片不動。不重新壓縮，畫質不變。[詳細說明](#5-播放標記與整理影片)
 - **掃 QR Code 配對**：用手機相機掃一次就好，不用輸入 IP。還沒裝 App 的話，掃完打開的網頁裡就有下載連結。
@@ -241,7 +242,7 @@ npm start
 - **人像設定**：「臉部優先」預設開著，拍人不用特別調。要鎖定曝光的話，在同一個選單打開，做法請看[人像設定](#人像設定臉部優先鎖定曝光)。
 - **即時畫面與變焦**：監看區平常顯示手機的即時畫面。下面的「變焦」可以按常用倍率或拖滑桿，每台手機各自設定，邊看即時畫面邊調；App 重開也會記得，錄影中也能調。
 - **直拿或橫拿**：手機怎麼放就錄怎麼樣的影片，橫拿 16:9、直拿 9:16，系統的自動旋轉關著也一樣。一台直、一台橫同時錄的做法，請看[使用情境](#使用情境一次錄好長影片和短影音)。
-- **開始和停止**：按網頁上的「開始錄影」或鍵盤 `R`，所有手機一起開始；「停止」或 `S` 全部停止。每個監看區也有「單獨開始／單獨停止」。快捷鍵只在控制台分頁是目前視窗時有效。錄影中，頂列會顯示「● REC 12:34・2 台」，瀏覽器的分頁標題也會跟著變，切到別的分頁也看得出來還在錄。
+- **開始和停止**：按網頁上的「開始錄影」或鍵盤 `R`，所有手機一起開始；錄影中，同一顆按鈕會在原地換成「停止」，按它或 `S` 全部停止（沒在錄影時畫面上不會有停止鈕）。按下停止後按鈕會先變灰，等手機回報停好才換回「開始錄影」，多按幾下也不會又開始一段。每個監看區也有「單獨開始／單獨停止」。快捷鍵只在控制台分頁是目前視窗時有效。錄影中，頂列會顯示「● REC 12:34・2 台」，瀏覽器的分頁標題也會跟著變，切到別的分頁也看得出來還在錄。
 - **到單段上限會自動停止**：預設 30 分鐘，在「錄影規格」的「單段上限」可以改成 10～90 分鐘（直接打數字，或按 − ＋ 一次調 5 分鐘），旁邊會寫錄滿一段每台手機要多少空間。最後 3 分鐘網頁會跳出提示並發出提示音；電腦離麥克風很近的話，提示音可能會被錄進去，可以在「設定」把「提示音」關掉。
 - **開始前先檢查**：按 `R` 時，如果有手機的空間不夠錄完一段、電量太低又沒充電，或電腦的錄影資料夾快滿了，會先告訴你是哪一台、大概能錄多久、可以怎麼辦，再讓你選「仍要開始」或「取消」。
 - **錄影中的警示**：每台都有音量表；超過 10 秒沒有聲音、爆音、外接麥克風鬆脫改用手機內建麥克風，或手機太熱時，控制台上方會跳出警示，捲動時也看得到。
@@ -272,7 +273,8 @@ npm start
 ### 5. 播放、標記與整理影片
 
 - **停止後馬上看**：影片傳完會自動放進那台手機的監看區播放，按「回到即時畫面」回去；點清單上的任何一列，就會在監看區播放那一支。按下開始錄影時，監看區會一律切回即時畫面，原本在播的影片會停掉；錄影中，上一段傳完也不會自動切去播放。
-- **打開資料夾**：監看區下方的「在 Finder 中顯示」（Windows 是「在檔案總管中顯示」）會直接打開影片所在的資料夾，「專案」選單裡也有「打開專案資料夾」。
+- **打開資料夾**：清單上每支傳完的影片、每組照片右邊都有一顆**資料夾按鈕**，按一下就在 Finder（Windows 是檔案總管）裡選到那個檔案，不用先播放。監看區下方的「在 Finder 中顯示」和「專案」選單裡的「打開專案資料夾」也都還在。
+- **改檔名**：在清單上**點兩下檔名，或按檔名旁邊的筆**，直接打新的名稱，按 Enter 存、Esc 取消。只改你點的那一支，副檔名 `.mp4` 會自動保留；電腦上的檔案跟著改名，正在播放的也不受影響。不能用的符號（`/ \ : * ? " < > |`）和資料夾裡已經有的檔名會被擋下來。還在錄影或傳輸中的影片要等傳完才能改。
 - **標記和清理**：覺得不錯的段落點右邊的星號，同一段的每台手機會一起標記。不要的那一段，點最右邊的垃圾桶，確認後同一段的每台手機一起移到垃圾桶（只有一台手機時就是那一支）。「專案」選單裡的「把沒標記的移到垃圾桶…」會一次清掉其他段；「選取要刪除的影片…」可以自己勾選，只想刪其中一台時用這個（「選取沒標記的」能先幫你勾好）。刪掉的影片會進系統的垃圾桶（Windows 是資源回收筒），刪完的提示上可以直接按「打開垃圾桶」；刪錯了，在垃圾桶裡對影片按右鍵選「放回原處」（Windows 是「還原」），就會回到專案資料夾。手機上的原檔不受影響。
 
 ![選取模式：勾選要刪的影片，標記星號的段落留下，下方工具列可以一起移到垃圾桶](docs/images/select-trash.png)
@@ -383,7 +385,7 @@ npm start
 - 開始前先讓畫面穩定下來（例如人先坐好、燈先打開），鎖住的才是你要的樣子。
 - 適合人和燈光都固定的室內訪談。**戶外或燈光會變的場合請關掉**，不然光線一變，畫面就會太亮或太暗。
 
-沒有背景虛化、濾鏡和美顏，原因請看常見問題的[有人像模式嗎？](#有人像模式嗎可以背景虛化嗎)和[有濾鏡或美顏嗎？](#有濾鏡或美顏嗎)。
+錄影沒有背景虛化、濾鏡和美顏（美顏只用在[拍照](#功能特色)），原因請看常見問題的[有人像模式嗎？](#有人像模式嗎可以背景虛化嗎)和[有濾鏡或美顏嗎？](#有濾鏡或美顏嗎)。
 
 ## 網路設定建議
 
@@ -456,7 +458,15 @@ npm start
 
 ### 有濾鏡或美顏嗎？
 
-**沒有，這是刻意的。** 暖色、日系、電影感這類濾鏡和美顏，手機的相機做不到，要由 App 一格一格加工：手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來。兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出**乾淨、各台一致**的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。
+**拍照有美顏，錄影沒有濾鏡和美顏，這是刻意的。** 拍照的美顏（磨皮美白、瘦臉大眼，各有輕、中、強）是手機存檔前處理好的，只影響照片。錄影則不加工：暖色、日系、電影感這類濾鏡和美顏要由 App 一格一格處理，手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來；兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出**乾淨、各台一致**的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。
+
+### 可以讓多支手機同時拍照嗎？
+
+**可以。** 按 `P` 或「拍照」，每台手機在同一刻按下快門，照片用手機的拍照畫質（最大的 16:9 尺寸、JPEG），拍完直接傳回電腦的專案資料夾。可以設 3、5、10 秒倒數，也可以連拍（每 0.5 或 1 秒一張、最多連拍 10 秒），適合產品照、合照和抓動作的瞬間。錄影中的手機不能拍照，停止後才能拍。
+
+### 錄好的影片可以改檔名、直接打開資料夾嗎？
+
+**可以，都在影片清單上。** 點兩下檔名或按旁邊的筆就能改檔名（副檔名自動保留，電腦上的檔案一起改）；每一列右邊的資料夾按鈕會在 Finder 或檔案總管裡直接選到那支影片。
 
 ### 多支手機錄的影片怎麼對齊？
 
@@ -603,7 +613,8 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 - 外接麥克風能不能被選用，依手機和麥克風而定，請以 App 上顯示的收音來源為準。
 - 即時畫面是每秒約 5 張的低解析度預覽，只用來確認構圖和變焦，不能取代監看螢幕。
 - 手機平放（例如從正上方往下拍）時分不出直拿或橫拿，會沿用平放前的方向。
-- 沒有背景虛化、濾鏡和美顏，調色請在剪輯軟體裡做。
+- 錄影沒有背景虛化、濾鏡和美顏（美顏只用在拍照），調色請在剪輯軟體裡做。
+- 改檔名只適用影片；照片和連拍的資料夾請在 Finder 或檔案總管裡改。
 - 裁剪只能裁頭尾，開頭會從關鍵影格開始（通常最多早 1 秒），而且要另外安裝 ffmpeg。
 - 還沒有雲端上傳，影片目前存在電腦上。
 - 介面只有繁體中文和英文，手機或瀏覽器是其他語言時會顯示英文。
@@ -630,13 +641,14 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 
 ## English
 
-**MultiCam Recorder** is a free, open-source multi-camera recording tool that turns Android phones into synchronized cameras. Open the web dashboard on your Mac or Windows PC, watch every phone's live view, set each phone's zoom, and start or stop all of them with one key. Each phone records phone-native 4K locally and streams the footage to your computer over local Wi-Fi while recording, so you can play it back shortly after you stop. No cloud account is needed and footage never leaves your local network.
+**MultiCam Recorder** is a free, open-source multi-camera recording tool that turns Android phones into synchronized cameras. Open the web dashboard on your Mac or Windows PC, watch every phone's live view, set each phone's zoom, and start or stop all of them with one key, or take a photo on every phone at the same instant. Each phone records phone-native 4K locally and streams the footage to your computer over local Wi-Fi while recording, so you can play it back shortly after you stop. No cloud account is needed and footage never leaves your local network.
 
 ![MultiCam Recorder dashboard: two Android phones recording 4K in sync, one landscape 16:9 and one portrait 9:16, with a REC timer in the top bar, live views, audio meters and clips uploading to the computer](docs/images/console-en.png)
 
-- **Synchronized start**: press `R` / `S` to start or stop every phone (up to 10) at the same moment. The computer syncs clocks and schedules a common start time, and the dashboard shows the measured start offset between phones.
+- **Synchronized start**: press `R` / `S` to start or stop every phone (up to 10) at the same moment. The computer syncs clocks and schedules a common start time, and the dashboard shows the measured start offset between phones. Record and Stop are one button that swaps in place, so a double-click or a click that lands just as a take auto-stops can't start another take or fire the shutter by accident.
+- **Synchronized photos**: press `P` and every phone takes a photo at the same instant, at the phone's full still-photo quality (largest 16:9 size, JPEG), and the photos land in the project folder on your computer. Choose a 3, 5 or 10 second countdown (phones with a flash blink it as a cue), or shoot a burst at one photo every 0.5 or 1 second for up to 10 seconds. Optional retouching (skin smoothing and whitening, face slimming and eye enlarging, three levels each) applies to photos only, never to video.
 - **Portrait or landscape**: hold a phone sideways to record 16:9 or upright to record 9:16, so one phone can shoot the long-form video while another shoots the shorts in the same take. The app follows each phone's orientation and locks it while recording.
-- **Portrait settings**: face priority (on by default) makes focus, exposure and white balance follow faces, and exposure, white balance and focus can be locked for the whole take. Both run in the phone's camera pipeline, so resolution and bitrate stay the same. Background blur was tried and removed because only a few phones support it, with resolution limits; there are no filters on purpose either, so grade the clean footage in your editor.
+- **Portrait settings**: face priority (on by default) makes focus, exposure and white balance follow faces, and exposure, white balance and focus can be locked for the whole take. Both run in the phone's camera pipeline, so resolution and bitrate stay the same. Background blur was tried and removed because only a few phones support it, with resolution limits; there are no video filters on purpose either, so grade the clean footage in your editor.
 - **Exposure and white balance**: expand **Exposure / white balance** on a monitor to adjust EV compensation and automatic or manual white balance with red, green and blue gains. The app has the same controls; settings are synchronized and saved on the phone. Available controls depend on the camera, and locked takes cannot be adjusted.
 - **Match camera images**: choose a reference and target, select the same gray card or object in both previews, and match exposure and white balance from the sampled image. Up to four corrections are applied to each target, with an option to restore its previous settings. Match targets one at a time. Camera processing varies, so use a gray card before reframing and expect some remaining differences.
 - **Live view and per-phone zoom**: about 5 fps for framing; pressing record always switches every monitor back to the live view. Phones with ultra-wide or telephoto lenses switch lenses automatically.
@@ -644,6 +656,7 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 - **Framing guides**: optional 9:16, 4:5 or 1:1 guides on the phone preview, the live view and the dashboard player; the full frame is always recorded.
 - **Guide lines**: see-through lines 10% in from the top and bottom plus one down the middle, shown in the same places, for lining up headroom, caption space and the center. On by default; turn them off in **Recording settings**.
 - **Projects, marking and cleanup**: takes go into `<recording folder>/<project name>`; star the good takes (all angles together), delete a take with the trash button on its row, or move every unstarred take to the system Trash / Recycle Bin in one go. The notice after deleting has an **Open Trash** button, and **Put Back** (Windows: **Restore**) returns a clip to the project folder.
+- **Rename and reveal**: double-click a clip's name (or click the pencil next to it) to rename the file on disk, keeping the `.mp4` extension; the folder button on each row reveals that file in Finder or File Explorer.
 - **Trim heads and tails**: drag the in and out handles on a thumbnail timeline while a clip plays, and every angle of that take is trimmed together into new `_1`, `_2`… files without re-encoding (requires ffmpeg); the originals are kept.
 - **External microphones**: USB and headset-jack mics are detected automatically, and the active input is shown on both the phone and the dashboard. Stereo-capable mics are recorded in stereo, so a dual-transmitter wireless kit set to split channels keeps each person on their own channel.
 - **Resilient**: recording continues if Wi-Fi drops, and uploads resume automatically.
@@ -656,6 +669,7 @@ App 會先把影片正常收尾再停止，已經錄到的部分會照常傳到�
 | Computer | macOS or Windows with Node.js 24+ |
 | Phones | Android 12+, up to 10 (no iPhone app yet) |
 | Video | 4K / 2K / 1080p / 720p at 30 fps (a phone that can't record the chosen resolution uses the highest one it can below it, and the dashboard says so before you record), MP4 (H.264 + AAC), takes of 10 to 90 minutes (you set the length) |
+| Photos | JPEG at the phone's still-photo quality and largest 16:9 size; single shot or burst (every 0.5 or 1 s, up to 20 per phone); 0 / 3 / 5 / 10 s countdown; optional retouching on ARM phones |
 | Network | Phones and computer on the same Wi-Fi; footage stays on your local network |
 | Interface | English and Traditional Chinese (dashboard, pairing page, phone app) |
 

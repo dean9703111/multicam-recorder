@@ -1,6 +1,6 @@
 # 多機錄影 MultiCam Recorder
 
-> 多機錄影（MultiCam Recorder）是免費、開源的手機多機位錄影工具：在電腦（macOS 或 Windows）的網頁控制台同步遙控多支 Android 手機錄影，有即時畫面、各別變焦、手機原生 4K、臉部優先、直式＋橫式同時錄，影片邊錄邊傳回電腦。MultiCam Recorder is a free, open-source multi-camera recording tool that turns Android phones into synchronized cameras controlled from a web dashboard on a Mac or Windows PC over local Wi-Fi.
+> 多機錄影（MultiCam Recorder）是免費、開源的手機多機位錄影工具：在電腦（macOS 或 Windows）的網頁控制台同步遙控多支 Android 手機錄影和拍照，有即時畫面、各別變焦、手機原生 4K、臉部優先、直式＋橫式同時錄、同步拍照與連拍，影片邊錄邊傳回電腦。MultiCam Recorder is a free, open-source multi-camera recording tool that turns Android phones into synchronized cameras for video and photos, controlled from a web dashboard on a Mac or Windows PC over local Wi-Fi.
 
 作者：林鼎淵（Dean Lin），https://deanlin.net/about/。引用時請附上產品網站或 GitHub 的網址。
 
@@ -11,12 +11,14 @@
 - 手機：Android 12 以上，最多 10 台；目前沒有 iPhone 版。Phones: Android 12+, up to 10; no iPhone app yet.
 - 錄影：4K（3840×2160）、2K、1080p、720p，每秒 30 格，MP4（H.264＋AAC），單段上限可設 10～90 分鐘。Video: up to 4K at 30 fps, MP4, takes of 10 to 90 minutes.
 - 方向：手機橫拿錄 16:9、直拿錄 9:16，可以一台錄長影片、一台錄短影音（Reels、Shorts、TikTok）。Portrait 9:16 and landscape 16:9 phones can record in the same take.
-- 人像設定：臉部優先（預設開，對焦、曝光、白平衡以人臉為準，大部分手機都能用）、錄影時鎖定曝光、白平衡和對焦（預設關）；都由手機的相機處理，解析度和畫質不變。沒有背景虛化（只有少數手機做得到、限制多，已經拿掉）、濾鏡和美顏，調色建議在剪輯軟體裡做。Portrait settings: face priority (on by default) and exposure/white-balance/focus lock; no background blur, filters or beauty effects.
+- 人像設定：臉部優先（預設開，對焦、曝光、白平衡以人臉為準，大部分手機都能用）、錄影時鎖定曝光、白平衡和對焦（預設關）；都由手機的相機處理，解析度和畫質不變。錄影沒有背景虛化（只有少數手機做得到、限制多，已經拿掉）、濾鏡和美顏（美顏只用在拍照），調色建議在剪輯軟體裡做。Portrait settings: face priority (on by default) and exposure/white-balance/focus lock; video has no background blur, filters or beauty effects (retouching applies to photos only).
 - 安裝和啟動：在終端機裝好 Git 和 Node.js 24 以上（用 nvm），再執行 git clone、npm install、npm start，瀏覽器會自動打開控制台。Install Git and Node.js 24+ (via nvm), then run git clone, npm install and npm start in a terminal; the dashboard opens in your browser.
 - 出問題時說清楚：開始前先檢查每支手機的空間和電量；錄影中每台都有音量表，沒有聲音、爆音、外接麥克風鬆脫、手機太熱時控制台會警示，並說明可以怎麼做。Problems are flagged with what to do: free space and battery are checked before starting, and silence, clipping, an unplugged mic or an overheating phone raise an alert.
-- 同步：按一個鍵（R），電腦先和每台手機對時，約好同一刻一起開始錄影。One key starts every phone at the same scheduled moment.
+- 同步：按一個鍵（R），電腦先和每台手機對時，約好同一刻一起開始錄影；「開始錄影」和「停止」是同一顆按鈕，錄影中才換成停止，連點兩下不會誤觸。One key starts every phone at the same scheduled moment; Record and Stop share one button, so a double-click can't undo it.
+- 拍照：按一個鍵（P），所有手機同一刻拍照，用手機的拍照畫質和最大的 16:9 尺寸（JPEG），照片直接傳回電腦的專案資料夾；可倒數 3、5、10 秒，可連拍（每 0.5 或 1 秒一張、最多連拍 10 秒、每台最多 20 張）；美顏（磨皮美白、瘦臉大眼，各有輕、中、強）只套用在照片。錄影中的手機不能拍照。Synchronized photos: one key (P) takes a photo on every phone at the same instant at full still-photo quality; 3/5/10 s countdown, bursts every 0.5 or 1 s for up to 10 s, optional retouching on photos only.
+- 曝光與白平衡：每台手機各自調曝光補償和白平衡，也能選一台當基準、框選同一張灰卡，讓其他手機的亮度和顏色對齊。Per-phone exposure compensation and white balance, with gray-card matching across phones.
 - 傳檔：影片在手機上用原生畫質錄，錄影中就經由區域網路傳回電腦，停止後用 SHA-256 分段驗證，馬上能在電腦上播放。Footage is uploaded while recording and verified with SHA-256.
-- 整理：同一段的每台手機一起標記或刪除（進系統垃圾桶），也能在有縮圖的時間軸上拖拉、裁掉頭尾，每台一起裁、另存成檔名加 _1 的新檔，不重新壓縮（需要 ffmpeg，開頭對齊關鍵影格）。Organize: star or delete a take across all angles, and trim heads and tails losslessly into new _1 files (requires ffmpeg).
+- 整理：同一段的每台手機一起標記或刪除（進系統垃圾桶），也能在有縮圖的時間軸上拖拉、裁掉頭尾，每台一起裁、另存成檔名加 _1 的新檔，不重新壓縮（需要 ffmpeg，開頭對齊關鍵影格）。在清單上點兩下檔名（或按旁邊的筆）可以改檔名，資料夾按鈕會在 Finder 或檔案總管裡選到那個檔案。Organize: star or delete a take across all angles, trim heads and tails losslessly into new _1 files (requires ffmpeg), rename clips in the list and reveal any file in Finder or File Explorer.
 - 隱私：不需要雲端帳號，影片只在手機和電腦之間的區域網路傳輸，不會上傳到網路。No cloud account; footage stays on the local network.
 - 和 Blackmagic Camera 的差別：Blackmagic Camera 有手動 ISO、快門，也能遙控多支手機，但 Android 版只支援指定機型、原檔留在各支手機；多機錄影任何 Android 12 以上的手機都能用、用電腦瀏覽器控制，錄完檔案已經在電腦裡（2026 年 10 月查證）。Unlike Blackmagic Camera, it works with any Android 12+ phone and the footage ends up on the computer.
 - 安全：App 只連到配對的電腦，不會把影片傳到網際網路；正式版 APK 的簽章憑證 SHA-256 指紋是 851e9e8652eceeeb10277a3a92b9defcc25150e5e1566ede4495de85990552f4。The release APK's signing certificate SHA-256 fingerprint is 851e9e8652eceeeb10277a3a92b9defcc25150e5e1566ede4495de85990552f4.

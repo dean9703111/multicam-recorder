@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多機錄影 MultiCam Recorder｜免費的手機多機位同步錄影工具</title>
-<meta name="description" content="用電腦網頁一鍵遙控多支 Android 手機同步錄影：即時畫面、各別變焦、手機原生 4K、臉部優先、直式＋橫式同時錄（長影片＋短影音），影片邊錄邊傳回電腦。免費開源，支援 macOS、Windows。">
+<title>多機錄影 MultiCam Recorder｜免費的手機多機位同步錄影、拍照工具</title>
+<meta name="description" content="用電腦網頁一鍵遙控多支 Android 手機同步錄影、同步拍照：即時畫面、手機原生 4K、直式＋橫式同時錄，影片邊錄邊傳回電腦。免費開源，支援 macOS、Windows。">
 <link rel="canonical" href="https://deanlin.net/multicam-recorder/">
 <link rel="alternate" hreflang="zh-TW" href="https://deanlin.net/multicam-recorder/">
 <link rel="alternate" hreflang="en" href="https://deanlin.net/multicam-recorder/en/">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="多機錄影 MultiCam Recorder">
 <meta property="og:title" content="多機錄影｜用電腦一鍵遙控多支手機同步錄影">
-<meta property="og:description" content="免費開源的手機多機位錄影工具：即時畫面、手機原生 4K、直式＋橫式同時錄，影片邊錄邊傳回電腦。支援 macOS、Windows 與 Android 12 以上。">
+<meta property="og:description" content="免費開源的手機多機位錄影工具：即時畫面、手機原生 4K、直式＋橫式同時錄、同步拍照，影片邊錄邊傳回電腦。支援 macOS、Windows 與 Android 12 以上。">
 <meta property="og:url" content="https://deanlin.net/multicam-recorder/">
 <meta property="og:image" content="https://deanlin.net/multicam-recorder/images/social-preview.png">
 <meta property="og:image:width" content="1280">
@@ -29,7 +29,7 @@
 <meta property="og:locale:alternate" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="多機錄影｜用電腦一鍵遙控多支手機同步錄影">
-<meta name="twitter:description" content="免費開源的手機多機位錄影工具：即時畫面、手機原生 4K、直式＋橫式同時錄，影片邊錄邊傳回電腦。">
+<meta name="twitter:description" content="免費開源的手機多機位錄影工具：即時畫面、手機原生 4K、直式＋橫式同時錄、同步拍照，影片邊錄邊傳回電腦。">
 <meta name="twitter:image" content="https://deanlin.net/multicam-recorder/images/social-preview.png">
 <link rel="preload" href="assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.add('motion');</script>
@@ -43,9 +43,10 @@
       "@id": "https://deanlin.net/multicam-recorder/#app",
       "name": "多機錄影 MultiCam Recorder",
       "alternateName": ["MultiCam Recorder", "多機錄影"],
-      "description": "免費、開源的手機多機位錄影工具：在電腦（macOS 或 Windows）的網頁控制台同步遙控多支 Android 手機錄影，有即時畫面、各別變焦、手機原生 4K、臉部優先、直式＋橫式同時錄，影片邊錄邊傳回電腦。",
+      "description": "免費、開源的手機多機位錄影工具：在電腦（macOS 或 Windows）的網頁控制台同步遙控多支 Android 手機錄影，有即時畫面、各別變焦、手機原生 4K、臉部優先、直式＋橫式同時錄、同步拍照，影片邊錄邊傳回電腦。",
       "applicationCategory": "MultimediaApplication",
       "applicationSubCategory": "多機位錄影",
+      "keywords": "多機位錄影, 手機當攝影機, 同步錄影, 同步拍照, 連拍, 直式短影音, 長影片＋短影音, Android, 4K, 免費開源",
       "operatingSystem": "macOS, Windows, Android 12+",
       "softwareVersion": "0.6.5",
       "url": "https://deanlin.net/multicam-recorder/",
@@ -64,8 +65,10 @@
       ],
       "featureList": [
         "一鍵讓最多 10 支 Android 手機同步開始、停止錄影",
+        "所有手機同一刻拍照：單張或連拍（每 0.5 或 1 秒一張），可倒數 3、5、10 秒，照片直接傳回電腦",
+        "拍照美顏：磨皮美白、瘦臉大眼，只套用在照片",
         "電腦上同時看每支手機的即時畫面",
-        "每支手機各自調整變焦",
+        "每支手機各自調整變焦、曝光補償和白平衡，多機畫面可以依灰卡對齊",
         "手機原生畫質，最高 4K、每秒 30 格",
         "橫拿錄 16:9、直拿錄 9:16，可以同時錄長影片和短影音",
         "人像設定：臉部優先（預設開）、錄影時鎖定曝光、白平衡和對焦，都由手機的相機處理，畫質不變",
@@ -76,6 +79,7 @@
         "構圖輔助框（9:16、4:5、1:1）",
         "輔助線（上下 10%、中間直線）",
         "專案資料夾、標記好的段落、一鍵把沒標記的移到垃圾桶",
+        "在清單上直接改檔名，一鍵在 Finder 或檔案總管中顯示檔案",
         "裁掉頭尾：每台手機一起裁、另存新檔，不重新壓縮（需要 ffmpeg）",
         "不需要雲端帳號，影片只在區域網路裡傳輸"
       ],
@@ -109,9 +113,9 @@
       "@type": "WebPage",
       "@id": "https://deanlin.net/multicam-recorder/#webpage",
       "url": "https://deanlin.net/multicam-recorder/",
-      "name": "多機錄影 MultiCam Recorder｜免費的手機多機位同步錄影工具",
+      "name": "多機錄影 MultiCam Recorder｜免費的手機多機位同步錄影、拍照工具",
       "inLanguage": "zh-Hant-TW",
-      "dateModified": "2026-12-21",
+      "dateModified": "2026-12-23",
       "about": { "@id": "https://deanlin.net/multicam-recorder/#app" },
       "isPartOf": { "@type": "WebSite", "name": "林鼎淵 Dean Lin", "url": "https://deanlin.net/" }
     },
@@ -127,6 +131,24 @@
       "inLanguage": "zh-Hant-TW",
       "about": { "@id": "https://deanlin.net/multicam-recorder/#app" },
       "author": { "@id": "https://deanlin.net/#person" }
+    },
+    {
+      "@type": "HowTo",
+      "@id": "https://deanlin.net/multicam-recorder/#howto",
+      "name": "怎麼用多機錄影讓多支 Android 手機同步錄影",
+      "description": "在電腦上安裝並啟動多機錄影，手機安裝 App 後掃 QR Code 配對，新增專案再按 R，所有手機就會同一刻開始錄影。",
+      "inLanguage": "zh-Hant-TW",
+      "totalTime": "PT15M",
+      "tool": [
+        { "@type": "HowToTool", "name": "macOS 或 Windows 電腦（Node.js 24 以上、Git）" },
+        { "@type": "HowToTool", "name": "Android 12 以上的手機，1 到 10 支" },
+        { "@type": "HowToTool", "name": "手機和電腦連得上的同一個 Wi-Fi" }
+      ],
+      "step": [
+        { "@type": "HowToStep", "position": 1, "name": "在電腦上安裝並啟動", "text": "安裝 Node.js 24 和 Git，在終端機執行 git clone、npm install、npm start，瀏覽器會自動打開控制台。", "url": "https://deanlin.net/multicam-recorder/#start" },
+        { "@type": "HowToStep", "position": 2, "name": "在手機上安裝 App，掃 QR Code 配對", "text": "每支手機安裝 MultiCamRecorder.apk，用相機掃控制台上的 QR Code 完成配對，不用輸入 IP。", "url": "https://deanlin.net/multicam-recorder/#install-app" },
+        { "@type": "HowToStep", "position": 3, "name": "新增專案，按 R 開始錄影", "text": "在控制台新增專案、選解析度，按 R 所有手機同一刻開始錄影，按 S 停止；按 P 則是所有手機同一刻拍照。影片邊錄邊傳回電腦，停止後就能播放。", "url": "https://deanlin.net/multicam-recorder/#start" }
+      ]
     },
     {
       "@type": "FAQPage",
@@ -145,7 +167,9 @@
         { "@type": "Question", "name": "可以同時錄直式和橫式嗎？", "acceptedAnswer": { "@type": "Answer", "text": "可以。手機直拿就錄 9:16、橫拿就錄 16:9，同一次錄影裡可以混著用，例如一台錄長影片、一台錄短影音。" } },
         { "@type": "Question", "name": "有人像模式嗎？可以背景虛化嗎？", "acceptedAnswer": { "@type": "Answer", "text": "有臉部優先，沒有背景虛化。「臉部優先」預設開著，對焦、曝光、白平衡都以人臉為準，大部分手機都能用。背景虛化試做過，但只有少數手機做得到，還有解析度上限（例如 Pixel 11 Pro 只到 1080p），開了之後變焦範圍也會變小，效果不穩定，所以拿掉了。想要背景模糊，最可靠的是讓人離背景越遠越好。" } },
         { "@type": "Question", "name": "可以剪掉影片的開頭和結尾嗎？", "acceptedAnswer": { "@type": "Answer", "text": "可以。在監看區播放那一段，按「裁剪…」，在時間軸上拖拉開頭和結尾，同一段的每台手機會一起裁，另存成檔名加 _1 的新檔，原本的不動。不重新壓縮，畫質不變；開頭會從關鍵影格開始，可能比設定的早一點。需要另外安裝 ffmpeg。" } },
-        { "@type": "Question", "name": "有濾鏡或美顏嗎？", "acceptedAnswer": { "@type": "Answer", "text": "沒有，這是刻意的。暖色、日系、電影感這類濾鏡和美顏，手機的相機做不到，要由 App 一格一格加工：手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來。兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出乾淨、各台一致的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。" } },
+        { "@type": "Question", "name": "有濾鏡或美顏嗎？", "acceptedAnswer": { "@type": "Answer", "text": "拍照有美顏，錄影沒有濾鏡和美顏，這是刻意的。拍照的美顏（磨皮美白、瘦臉大眼，各有輕、中、強）是手機存檔前處理好的，只影響照片。錄影則不加工：暖色、日系、電影感這類濾鏡和美顏要由 App 一格一格處理，手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來；兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出乾淨、各台一致的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。" } },
+        { "@type": "Question", "name": "可以讓多支手機同時拍照嗎？", "acceptedAnswer": { "@type": "Answer", "text": "可以。按 P 或「拍照」，每台手機在同一刻按下快門，照片用手機的拍照畫質（最大的 16:9 尺寸、JPEG），拍完直接傳回電腦的專案資料夾。可以設 3、5、10 秒倒數，也可以連拍（每 0.5 或 1 秒一張、最多連拍 10 秒），適合產品照、合照和抓動作的瞬間。錄影中的手機不能拍照，停止後才能拍。" } },
+        { "@type": "Question", "name": "錄好的影片可以改檔名、直接打開資料夾嗎？", "acceptedAnswer": { "@type": "Answer", "text": "可以，都在影片清單上。點兩下檔名或按旁邊的筆就能改檔名（副檔名自動保留，電腦上的檔案一起改）；每一列右邊的資料夾按鈕會在 Finder 或檔案總管裡直接選到那支影片。" } },
         { "@type": "Question", "name": "多支手機錄的影片怎麼對齊？", "acceptedAnswer": { "@type": "Answer", "text": "電腦會先和每支手機對時，約好同一刻開始，清單上會顯示各台實際的開始時間差。要精準到同一格畫面，建議用剪輯軟體依音訊自動同步。" } },
         { "@type": "Question", "name": "可以用外接麥克風嗎？", "acceptedAnswer": { "@type": "Answer", "text": "可以。手機接上 USB 或耳機孔麥克風時會自動改用它收音，App 和電腦網頁都會顯示目前用的是哪一支。支援雙聲道的會錄雙聲道；錄影中麥克風鬆脫、改用手機內建麥克風時，控制台會跳出警示。" } },
         { "@type": "Question", "name": "怎麼更新到新版？", "acceptedAnswer": { "@type": "Answer", "text": "電腦在終端機執行 cd multicam-recorder、git pull、npm install，再執行 npm start；手機下載新的 MultiCamRecorder.apk 直接安裝，會覆蓋舊版。配對、專案和設定都會保留。之前用 ZIP 下載 v0.5.0 或更早版本的，照開始使用的步驟裝好 Git、用 git clone 重新下載，第一次執行 npm start 之前，先把舊資料夾裡的 data 資料夾複製過去。App 太舊時，控制台會提醒並顯示下載的 QR Code。" } },
@@ -231,7 +255,7 @@
       <div class="rec-kicker"><span class="dot" aria-hidden="true"></span><span>REC <span data-timecode>00:12:34</span></span><span class="sep" aria-hidden="true">／</span><span>免費開源・MIT 授權</span></div>
       <p class="brandline">MULTICAM RECORDER｜多機錄影</p>
       <h1 id="hero-title">用電腦一鍵遙控<br><em>多支手機</em>同步錄影</h1>
-      <p class="lead">免費開源的手機多機位錄影工具。<strong>任何 Android 12 以上的手機都能當機位</strong>，不限品牌。在電腦上看每支手機的即時畫面、各自調整變焦，按一下 <kbd>R</kbd> 就讓所有手機在同一刻開始錄影；影片用手機原生畫質錄，最高 4K，<strong>停止時檔案已經在電腦裡</strong>。</p>
+      <p class="lead">免費開源的手機多機位錄影工具。<strong>任何 Android 12 以上的手機都能當機位</strong>，不限品牌。在電腦上看每支手機的即時畫面、各自調整變焦，按一下 <kbd>R</kbd> 就讓所有手機在同一刻開始錄影，按 <kbd>P</kbd> 同一刻拍照；影片用手機原生畫質錄，最高 4K，<strong>停止時檔案已經在電腦裡</strong>。</p>
       <div class="cta-row">
         <a class="btn btn-rec" href="#start"><span class="dot" aria-hidden="true"></span>開始使用（約 15 分鐘）</a>
         <a class="btn btn-ghost" href="#install-app">下載 Android App</a>
@@ -240,6 +264,7 @@
       <ul class="chips" aria-label="重點">
         <li>最多 10 台手機</li>
         <li>直式＋橫式同時錄</li>
+        <li>同步拍照、連拍</li>
         <li>邊錄邊傳、SHA-256 驗證</li>
         <li>外接麥克風</li>
         <li>不需要雲端帳號</li>
@@ -278,7 +303,7 @@
     <div class="wrap">
       <span class="kicker">WHAT IT IS</span>
       <h2 id="what-title">多機錄影是什麼？</h2>
-      <p class="definition"><strong>多機錄影（MultiCam Recorder）是一套免費、開源的多機位錄影工具，把手邊的 Android 手機變成可以同步錄影的攝影機。</strong>在電腦（macOS 或 Windows）上打開網頁控制台，就能同時看到每支手機的即時畫面、各自調整變焦，按一個鍵讓所有手機在同一刻開始錄影。影片在每支手機上用原生畫質錄，錄影中就一邊傳回電腦，停止後很快就能播放檢查。整個過程只用 Wi-Fi 區域網路，<strong>不需要雲端帳號，影片也不會上傳到網路</strong>。</p>
+      <p class="definition"><strong>多機錄影（MultiCam Recorder）是一套免費、開源的多機位錄影工具，把手邊的 Android 手機變成可以同步錄影的攝影機。</strong>在電腦（macOS 或 Windows）上打開網頁控制台，就能同時看到每支手機的即時畫面、各自調整變焦，按一個鍵讓所有手機在同一刻開始錄影，或同一刻拍照、連拍。影片在每支手機上用原生畫質錄，錄影中就一邊傳回電腦，停止後很快就能播放檢查。整個過程只用 Wi-Fi 區域網路，<strong>不需要雲端帳號，影片也不會上傳到網路</strong>。</p>
       <div class="viz-group">
         <div class="versus">
           <figure class="vs vs-bad viz reveal">
@@ -358,7 +383,7 @@
         <article class="card reveal"><div class="n">01</div><h3>訪談、Podcast</h3><p>主持人和來賓各一台，外接麥克風接在其中一台當主音軌，剪輯時隨時切換角度。</p></article>
         <article class="card reveal hot"><div class="n">02</div><h3>長影片＋短影音</h3><p>一台橫拿錄 YouTube 用的 16:9，一台直拿錄 Reels、Shorts、TikTok 用的 9:16，一次錄好兩種版本。</p></article>
         <article class="card reveal"><div class="n">03</div><h3>課程、講座</h3><p>一台在後面拍全景，一台在側邊拍講者和白板，講者走到哪都有畫面。</p></article>
-        <article class="card reveal"><div class="n">04</div><h3>產品拍攝、開箱</h3><p>正面、正上方俯拍、側面特寫同時錄，最多可以接 10 台手機。</p></article>
+        <article class="card reveal"><div class="n">04</div><h3>產品拍攝、開箱</h3><p>正面、正上方俯拍、側面特寫同時錄，最多可以接 10 台手機；按 <kbd>P</kbd> 每台同一刻拍照，產品照一次到位。</p></article>
       </div>
     </div>
   </section>
@@ -371,25 +396,35 @@
 
       <h3 class="group-title">錄影</h3>
       <div class="cards four">
-        <article class="card reveal hot"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.8" fill="currentColor" stroke="none"/></svg></div><h3>一鍵同步開始</h3><p>按 <kbd>R</kbd> 全部開始、<kbd>S</kbd> 全部停止。電腦先和每台手機對時，約好同一刻一起開始，清單上顯示實際的時間差。</p></article>
+        <article class="card reveal hot"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.8" fill="currentColor" stroke="none"/></svg></div><h3>一鍵同步開始</h3><p>按 <kbd>R</kbd> 全部開始、<kbd>S</kbd> 全部停止。電腦先和每台手機對時，約好同一刻一起開始。開始和停止是同一顆按鈕，連點兩下也不會誤觸。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><text x="12" y="15.2" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none" font-family="Barlow Condensed, sans-serif">4K</text></svg></div><h3>手機原生畫質</h3><p>4K、2K、1080p、720p 可選，所有手機一起套用。單段上限可以自己設 10～90 分鐘，剩 3 分鐘網頁和手機都會提醒。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="7.5" width="11" height="8" rx="1.5"/><rect x="16" y="3.5" width="5.5" height="17" rx="1.5"/></svg></div><h3>直式、橫式都能錄</h3><p>手機橫拿錄 16:9、直拿錄 9:16，App 自動跟著轉，錄影中鎖住方向，不會錄成一半直一半橫。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></svg></div><h3>外接麥克風</h3><p>接上 USB 或耳機孔麥克風會自動改用它收音，App 和網頁都會顯示目前用的是哪一支。</p></article>
       </div>
 
-      <h3 class="group-title">監看</h3>
+      <h3 class="group-title">拍照</h3>
       <div class="cards four">
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5a2 2 0 0 1 2-2h2l1.5-2h6l1.5 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></div><h3>所有手機同時拍照</h3><p>按 <kbd>P</kbd>，每台手機在同一刻按下快門。照片用手機的拍照畫質和最大的 16:9 尺寸，直接傳回電腦的專案資料夾。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/></svg></div><h3>倒數計時</h3><p>不倒數、3、5、10 秒可選。倒數時手機螢幕顯示大數字，有閃光燈的手機每秒閃一下提醒，控制台同步倒數，按 <kbd>Esc</kbd> 取消。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7.5" y="7.5" width="13" height="11" rx="2"/><path d="M4.5 15.5v-9a2 2 0 0 1 2-2h11"/></svg></div><h3>連拍抓拍</h3><p>每 0.5 或 1 秒一張，連拍 1～10 秒，抓表情和動作的瞬間。每一張都和單張一樣清楚，每台放在各自的資料夾。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5l1.9 4.9 4.9 1.9-4.9 1.9-1.9 4.9-1.9-4.9-4.9-1.9 4.9-1.9zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg></div><h3>美顏</h3><p>磨皮美白、瘦臉大眼各有輕、中、強，手機存檔前就處理好。只套用在照片，錄影維持乾淨的原始畫面。</p></article>
+      </div>
+
+      <h3 class="group-title">監看</h3>
+      <div class="cards three">
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8 21h8M12 17.5V21"/><circle cx="17" cy="8.5" r="1.7" fill="currentColor" stroke="none"/></svg></div><h3>即時畫面</h3><p>每台手機的畫面每秒約 5 張，用來確認構圖。按下開始錄影時監看區一律切回即時畫面。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5.5 5.5M10.5 7.5v6M7.5 10.5h6"/></svg></div><h3>各別變焦</h3><p>常用倍率的按鈕加上滑桿，每台各自設定；有超廣角或望遠鏡頭的手機會自動換鏡頭。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 8V5a2.5 2.5 0 0 1 2.5-2.5h3M16 2.5h3A2.5 2.5 0 0 1 21.5 5v3M21.5 16v3a2.5 2.5 0 0 1-2.5 2.5h-3M8 21.5H5A2.5 2.5 0 0 1 2.5 19v-3"/><rect x="9" y="6" width="6" height="12" rx="1"/></svg></div><h3>構圖輔助框</h3><p>在手機預覽、即時畫面和播放器上疊 9:16、4:5 或 1:1 的框，架機時就照最後要出的比例構圖。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="7.5" width="16" height="9" rx="2"/><path d="M21.5 10.5v3"/><rect x="5" y="10" width="7.5" height="4" rx="1" fill="currentColor" stroke="none"/></svg></div><h3>狀態一目瞭然</h3><p>每台的電量、溫度、剩餘空間、還能錄幾分鐘、傳輸速度；硬碟快滿、傳輸停住、手機斷線都會提示。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></div><h3>曝光與白平衡</h3><p>每台各自調曝光補償（EV）、自動或手動白平衡，再用紅、綠、藍增益微調偏色；設定會同步並存在手機上。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="8" height="11" rx="1.5"/><rect x="13.5" y="6.5" width="8" height="11" rx="1.5"/><path d="M9 3h6M9 21h6"/></svg></div><h3>多機畫面對齊</h3><p>選一台當基準，在兩個畫面框選同一張灰卡，一鍵讓其他手機的亮度和顏色向它對齊，不同廠牌的手機也能接近。</p></article>
       </div>
 
       <h3 class="group-title">傳檔與整理</h3>
       <div class="cards three">
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M10 8.3l5.6 3.7-5.6 3.7z" fill="currentColor"/></svg></div><h3>錄完馬上看</h3><p>錄影中就邊錄邊傳，停止後只補最後一小段，再用 SHA-256 分段比對，確認和手機上的檔案一模一樣。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/></svg></div><h3>斷線也不怕</h3><p>Wi-Fi 斷掉時手機照常錄影，連回來會自動續傳，影片不會遺失。</p></article>
-        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 7A2.5 2.5 0 0 1 5 4.5h4l2 2h8A2.5 2.5 0 0 1 21.5 9v8a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 17z"/></svg></div><h3>用專案整理</h3><p>影片存進「錄影資料夾／專案名稱」，檔名是時間加手機名稱，同一段的檔案會排在一起。</p></article>
+        <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 7A2.5 2.5 0 0 1 5 4.5h4l2 2h8A2.5 2.5 0 0 1 21.5 9v8a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 17z"/></svg></div><h3>用專案整理</h3><p>影片存進「錄影資料夾／專案名稱」，檔名是時間加手機名稱。點兩下檔名就能改名，資料夾按鈕直接在 Finder／檔案總管找到它。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.2l2.7 5.5 6 .9-4.4 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.4-4.2 6-.9z"/></svg></div><h3>標記好的段落</h3><p>點星號標記好的段落，同一段的每台手機一起標，剪輯時一眼就找到。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 8.2L20 20M8.2 15.8L20 4"/></svg></div><h3>裁掉頭尾</h3><p>在有縮圖的時間軸上拖拉開頭和結尾，每台手機一起裁，另存成加 _1 的新檔，原本的不動；不重新壓縮，畫質不變。</p></article>
         <article class="card reveal"><div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.4h7a1.5 1.5 0 0 0 1.5-1.4L18 7M10 11v6M14 11v6"/></svg></div><h3>刪掉不要的</h3><p>每一列的垃圾桶刪掉那一段，沒標記的也能一鍵清掉；都進系統的垃圾桶，刪錯了在垃圾桶裡放回原處就好。</p></article>
@@ -696,7 +731,9 @@ npm start</pre></div>
             <ul>
               <li>在「專案」選單新增專案，影片會存進「錄影資料夾／專案名稱」。</li>
               <li>在「錄影規格」選解析度（4K、2K、1080p、720p）、構圖輔助框，開關輔助線，設定單段上限（10～90 分鐘）。</li>
-              <li>按 <kbd>R</kbd> 所有手機一起開始、<kbd>S</kbd> 一起停止；停止後影片傳完會自動在監看區播放。</li>
+              <li>按 <kbd>R</kbd> 所有手機一起開始；錄影中同一顆按鈕會換成「停止」（或按 <kbd>S</kbd>）。停止後影片傳完會自動在監看區播放。</li>
+              <li>按 <kbd>P</kbd> 所有手機同一刻拍照，可以倒數或連拍；照片也直接存進專案資料夾。</li>
+              <li>清單上點兩下檔名可以改檔名，每一列的資料夾按鈕會在 Finder／檔案總管裡找到那個檔案。</li>
               <li>按下開始前，空間或電量不夠錄完一段的手機會先列出來；錄影中沒有聲音、爆音、麥克風鬆脫或手機太熱，控制台上方都會提醒。</li>
               <li>錄影時 App 要一直開在前景，螢幕不能關；建議開啟手機的「固定應用程式」，長時間錄影可以按 App 右下工具列的「省電」。</li>
             </ul>
@@ -750,6 +787,7 @@ npm start</pre></div>
             <tr><th scope="row">解析度</th><td>4K（3840×2160）、2K（2560×1440）、1080p、720p，每秒 30 格；直拿時寬高對調。手機錄不到所選的解析度時，改用它能錄、又不超過所選的最高解析度，控制台會先寫出來</td></tr>
             <tr><th scope="row">影片格式</th><td>MP4（H.264 影像、AAC 聲音），4K 約 40 Mbps</td></tr>
             <tr><th scope="row">人像設定</th><td>臉部優先（預設開）、錄影時鎖定曝光、白平衡和對焦（預設關）</td></tr>
+            <tr><th scope="row">拍照</th><td>JPEG（品質 95），用手機的拍照畫質和最大的 16:9 尺寸；單張或連拍（每 0.5 或 1 秒一張、每台最多 20 張）；倒數 0／3／5／10 秒；美顏（磨皮美白、瘦臉大眼，ARM 手機）</td></tr>
             <tr><th scope="row">單段長度</th><td>10～90 分鐘，自己設（預設 30）；4K 每 30 分鐘每台約 9 GB</td></tr>
             <tr><th scope="row">裁剪</th><td>只裁頭尾、每台手機一起裁、另存新檔，不重新壓縮（需要另外安裝 ffmpeg）</td></tr>
             <tr><th scope="row">連線方式</th><td>手機和電腦連同一個 Wi-Fi，影片只在區域網路裡傳輸</td></tr>
@@ -779,7 +817,9 @@ npm start</pre></div>
         <details><summary>可以同時錄直式和橫式嗎？</summary><div class="answer"><p><strong>可以。</strong>手機直拿就錄 9:16、橫拿就錄 16:9，同一次錄影裡可以混著用，例如一台錄長影片、一台錄短影音，做法請看<a href="#long-short">這一節</a>。</p></div></details>
         <details><summary>有人像模式嗎？可以背景虛化嗎？</summary><div class="answer"><p><strong>有臉部優先，沒有背景虛化。</strong>「臉部優先」預設開著，對焦、曝光、白平衡都以人臉為準，大部分手機都能用。背景虛化試做過，但只有少數手機做得到，還有解析度上限（例如 Pixel 11 Pro 只到 1080p），開了之後變焦範圍也會變小，效果不穩定，所以拿掉了。想要背景模糊，最可靠的是讓人離背景越遠越好，詳細請看<a href="#portrait">這一節</a>。</p></div></details>
         <details><summary>可以剪掉影片的開頭和結尾嗎？</summary><div class="answer"><p><strong>可以。</strong>在監看區播放那一段，按「裁剪…」，在時間軸上拖拉開頭和結尾，同一段的每台手機會一起裁，另存成檔名加 <code>_1</code> 的新檔，原本的不動。不重新壓縮，畫質不變；開頭會從關鍵影格開始，可能比設定的早一點。需要另外安裝 ffmpeg。</p></div></details>
-        <details><summary>有濾鏡或美顏嗎？</summary><div class="answer"><p><strong>沒有，這是刻意的。</strong>暖色、日系、電影感這類濾鏡和美顏，手機的相機做不到，要由 App 一格一格加工：手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來。兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出<strong>乾淨、各台一致</strong>的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。</p></div></details>
+        <details><summary>有濾鏡或美顏嗎？</summary><div class="answer"><p><strong>拍照有美顏，錄影沒有濾鏡和美顏，這是刻意的。</strong>拍照的美顏（磨皮美白、瘦臉大眼，各有輕、中、強）是手機存檔前處理好的，只影響照片。錄影則不加工：暖色、日系、電影感這類濾鏡和美顏要由 App 一格一格處理，手機會更燙、更耗電，效果也會燒進影片，拍完就改不回來；兩支不同廠牌的手機套同一個濾鏡，顏色也還是不一樣。多機錄影負責錄出乾淨、各台一致的原始畫面，濾鏡和調色建議在剪輯軟體裡一次套到所有機位。</p></div></details>
+        <details><summary>可以讓多支手機同時拍照嗎？</summary><div class="answer"><p><strong>可以。</strong>按 P 或「拍照」，每台手機在同一刻按下快門，照片用手機的拍照畫質（最大的 16:9 尺寸、JPEG），拍完直接傳回電腦的專案資料夾。可以設 3、5、10 秒倒數，也可以連拍（每 0.5 或 1 秒一張、最多連拍 10 秒），適合產品照、合照和抓動作的瞬間。錄影中的手機不能拍照，停止後才能拍。</p></div></details>
+        <details><summary>錄好的影片可以改檔名、直接打開資料夾嗎？</summary><div class="answer"><p><strong>可以，都在影片清單上。</strong>點兩下檔名或按旁邊的筆就能改檔名（副檔名自動保留，電腦上的檔案一起改）；每一列右邊的資料夾按鈕會在 Finder 或檔案總管裡直接選到那支影片。</p></div></details>
         <details><summary>多支手機錄的影片怎麼對齊？</summary><div class="answer"><p>電腦會先和每支手機對時，<strong>約好同一刻開始</strong>，清單上會顯示各台實際的開始時間差。要精準到同一格畫面，建議用剪輯軟體依音訊自動同步。</p></div></details>
         <details><summary>可以用外接麥克風嗎？</summary><div class="answer"><p><strong>可以。</strong>手機接上 USB 或耳機孔麥克風時會自動改用它收音，App 和電腦網頁都會顯示目前用的是哪一支。支援雙聲道的會錄雙聲道；錄影中麥克風鬆脫、改用手機內建麥克風時，控制台會跳出警示。</p></div></details>
         <details><summary>怎麼更新到新版？</summary><div class="answer"><p><strong>電腦在終端機執行下面四行，手機裝新的 APK 就好，配對、專案和設定都會保留。</strong></p><div class="code"><button type="button" data-done="已複製" data-fail="請手動複製">複製</button><pre>cd multicam-recorder
@@ -842,7 +882,7 @@ npm start</pre></div><p>之前用 ZIP 下載 v0.5.0 或更早版本的，照<a h
         </ul>
       </div>
     </div>
-    <p class="fine">MIT 授權・由 <a href="https://deanlin.net/about/">林鼎淵 Dean Lin</a> 開發・最後更新 2026-12-21（v0.6.5）</p>
+    <p class="fine">MIT 授權・由 <a href="https://deanlin.net/about/">林鼎淵 Dean Lin</a> 開發・最後更新 2026-12-23（v0.6.5）</p>
   </div>
 </footer>
 <script src="assets/site.js" defer></script>
