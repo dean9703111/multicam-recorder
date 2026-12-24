@@ -303,19 +303,19 @@ async function main(): Promise<void> {
   await ok('POST', '/api/settings', { guideLines: true });
   step('輔助線預設開、可以開關，不是開或關的值會被擋下');
 
-  // 輔助框的左右位移：每台各自記，只能是 -0.5 到 0.5 的數字
-  const shiftOf = async (id: string) => (await state()).devices.find((d: any) => d.id === id).guideShift;
-  assert((await shiftOf(devices[0].id)) === 0, '輔助框預設應該在正中間');
-  for (const bad of ['0.1', 0.6, -0.6, null, undefined]) {
-    assert((await api('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: bad })).status === 400, `輔助框位移 ${JSON.stringify(bad)} 應該被擋下`);
+  // 四條輔助線的位置：每台各自記，左要小於右、上要小於下，都在畫面裡
+  const edgesOf = async (id: string) => (await state()).devices.find((d: any) => d.id === id).guideEdges;
+  const edges = { left: 0.2, right: 0.7, top: 0.1, bottom: 0.9 };
+  assert((await edgesOf(devices[0].id)) === null, '輔助線還沒拖過時應該沒有位置');
+  for (const bad of [{ left: 0.7 }, { left: '0.2' }, { left: -0.1 }, { right: 1.1 }, { top: 0.9 }, { bottom: null }, { bottom: undefined }]) {
+    const r = await api('POST', `/api/devices/${devices[0].id}/guide-edges`, { ...edges, ...bad });
+    assert(r.status === 400, `輔助線位置 ${JSON.stringify(bad)} 應該被擋下`);
   }
-  assert((await api('POST', '/api/devices/nope/guide-shift', { x: 0.1 })).status === 404, '沒有這支手機應該回 404');
-  await ok('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: 0.2 });
-  assert((await shiftOf(devices[0].id)) === 0.2, '輔助框的位移應該存起來');
-  assert((await shiftOf(devices[1].id)) === 0, '另一台的輔助框不應該跟著動');
-  await ok('POST', `/api/devices/${devices[0].id}/guide-shift`, { x: 0 });
-  assert((await shiftOf(devices[0].id)) === 0, '輔助框應該可以移回正中間');
-  step('輔助框的左右位移每台各自記，不合規的值會被擋下');
+  assert((await api('POST', '/api/devices/nope/guide-edges', edges)).status === 404, '沒有這支手機應該回 404');
+  await ok('POST', `/api/devices/${devices[0].id}/guide-edges`, edges);
+  assert(JSON.stringify(await edgesOf(devices[0].id)) === JSON.stringify(edges), '輔助線的位置應該存起來');
+  assert((await edgesOf(devices[1].id)) === null, '另一台的輔助線不應該跟著動');
+  step('四條輔助線的位置每台各自記，不合規的值會被擋下');
 
   // 人像設定：臉部優先預設開、鎖定曝光預設關；打開鎖定曝光再錄，錄影中不能改
   s = await state();

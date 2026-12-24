@@ -59,6 +59,7 @@ import {
   TAKE_MINUTES,
   type Device,
   type FileEntry,
+  type GuideEdges,
   type PhotoEntry,
   type Project,
   type StorageInfo,
@@ -1088,7 +1089,7 @@ function snapshot() {
         name: d.name,
         model: d.model,
         zoom: d.zoom ?? 1,
-        guideShift: d.guideShift ?? 0,
+        guideEdges: d.guideEdges ?? null,
         online: !!l,
         features: l?.features ?? [],
         camera: l?.camera ?? null,
@@ -1688,16 +1689,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       changed();
       return sendJson(res, 200, { ok: true });
     }
-    match = /^\/api\/devices\/([\w-]+)\/guide-shift$/.exec(p);
+    match = /^\/api\/devices\/([\w-]+)\/guide-edges$/.exec(p);
     if (match) {
       const d = db.devices.find((x) => x.id === match![1]);
       if (!d) throw new HttpError(404, m('device.notFound'));
-      const b = await readJson<{ x?: number }>(req);
-      // 只影響控制台的監看區，手機離線、錄影中也可以改。最多到畫面的邊，實際能拖多遠由控制台照輔助框的寬度限制
-      if (typeof b.x !== 'number' || !(Math.abs(b.x) <= 0.5)) throw new HttpError(400, m('device.badGuideShift'));
-      const x = Math.round(b.x * 10000) / 10000;
-      if (x) d.guideShift = x;
-      else delete d.guideShift;
+      // 只影響控制台的監看區，手機離線、錄影中也可以改
+      const { left, right, top, bottom } = await readJson<Partial<GuideEdges>>(req);
+      const inOrder = (a: unknown, b: unknown) => typeof a === 'number' && typeof b === 'number' && a >= 0 && a < b && b <= 1;
+      if (!inOrder(left, right) || !inOrder(top, bottom)) throw new HttpError(400, m('device.badGuideEdges'));
+      d.guideEdges = { left, right, top, bottom } as GuideEdges;
       save();
       changed();
       return sendJson(res, 200, { ok: true });

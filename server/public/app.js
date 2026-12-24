@@ -2,7 +2,7 @@ import { html, render, useEffect, useLayoutEffect, useRef, useState } from '/ven
 import { samplePixels, difference, matchControls } from '/color-match.js';
 import { getLang, listJoin, resolveLang, setLang, tr } from '/i18n.js';
 import { beautyMissing, beautyOn, busyReason, canPhotoOn, canRecordOn, flashCueOn, isActive, isCapturing, photoPhase, photoStatus, stepByKey } from '/capture.js';
-import { clampGuideShift, guideLines, guideStyle } from '/guide.js';
+import { GUIDE_EDGES, guideCenter, guideStyle, moveGuideEdge } from '/guide.js';
 
 // 介面文字都在 i18n.js；這裡的 tr(key) 依目前的語言取字
 const stateLabel = (s) => tr(`state.${s}`);
@@ -1226,39 +1226,48 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
   const portrait = (viewing ? viewing.orientation : selected ? selected.orientation : device.status.orientation) === 'portrait';
   const frameRatio = portrait ? 9 / 16 : 16 / 9;
   const guideBox = guideStyle(state.settings.guide, frameRatio);
-  // 輔助框和中間的直線可以一起往左右拖，每台各自記。拖的時候先照手上的位置畫，放開才存；存好、控制台收到新的狀態再換回來，中間不會跳一下
-  const [guideDrag, setGuideDrag] = useState(null);
+  // 上下左右四條輔助線可以單獨拖，每台各自記；中心線照這四條算出來。
+  // 拖的時候先照手上的位置畫，放開才存；電腦存到的和手上的一樣了才換回來，連續拖兩條線時，前一次的狀態晚到也不會蓋掉後一次
+  const savedEdges = device.guideEdges ?? GUIDE_EDGES;
+  const [edgesDrag, setEdgesDrag] = useState(null);
   const guideGrab = useRef(null);
-  useEffect(() => setGuideDrag(null), [device.guideShift]);
-  const guideShift = clampGuideShift(guideDrag ?? device.guideShift, state.settings.guide, frameRatio);
-  const lines = guideLines(state.settings.guideLines, guideShift);
-  const boxWidth = guideBox?.width ? parseFloat(guideBox.width) : 0;
-  // 抓得到的地方：中間的直線，和輔助框的左右兩邊
-  const guideGrabs = [...lines.vertical, ...(boxWidth ? [50 + guideShift * 100 - boxWidth / 2, 50 + guideShift * 100 + boxWidth / 2] : [])];
-  const saveGuideShift = async (x) => {
-    setGuideDrag(x);
-    if (x === device.guideShift) return setGuideDrag(null);
+  useEffect(() => {
+    // 這裡比畫面慢一格才執行，要用執行當下手上的位置來比，不然會清掉剛拖好、還沒存的
+    if (!guideGrab.current) setEdgesDrag((now) => (JSON.stringify(now) === JSON.stringify(savedEdges) ? null : now));
+  });
+  const edges = edgesDrag ?? savedEdges;
+  const center = guideCenter(edges);
+  const pct = (n) => `${n * 100}%`;
+  const guideSides = [
+    ...['left', 'right'].map((side) => ({ side, dir: 'vertical', at: { left: pct(edges[side]) } })),
+    ...['top', 'bottom'].map((side) => ({ side, dir: 'horizontal', at: { top: pct(edges[side]) } })),
+  ];
+  const saveEdges = async (next) => {
+    setEdgesDrag(next);
     try {
-      await post(`/api/devices/${device.id}/guide-shift`, { x });
+      await post(`/api/devices/${device.id}/guide-edges`, next);
     } catch (e) {
       notify(e.message, 'error');
-      setGuideDrag(null);
+      setEdgesDrag(null);
     }
   };
-  const guideDown = (e) => {
+  const guideDown = (e, side) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    guideGrab.current = { x: e.clientX, from: guideShift, width: e.currentTarget.parentElement.clientWidth };
+    guideGrab.current = { side, x: e.clientX, y: e.clientY, from: edges, box: e.currentTarget.parentElement };
   };
   const guideMove = (e) => {
-    const g = guideGrab.current;
-    if (g) setGuideDrag(clampGuideShift(g.from + (e.clientX - g.x) / g.width, state.settings.guide, frameRatio));
+    if (!guideGrab.current) return;
+    const { side, x, y, from, box } = guideGrab.current;
+    const moved = side === 'left' || side === 'right' ? (e.clientX - x) / box.clientWidth : (e.clientY - y) / box.clientHeight;
+    guideGrab.current.to = moveGuideEdge(from, side, from[side] + moved);
+    setEdgesDrag(guideGrab.current.to);
   };
   const guideUp = () => {
-    if (!guideGrab.current) return;
+    const to = guideGrab.current?.to;
     guideGrab.current = null;
-    if (guideDrag != null) saveGuideShift(guideDrag);
+    if (to) saveEdges(to);
   };
   useEffect(() => {
     const idle = videoRef.current?.paused ?? true;
@@ -1412,7 +1421,7 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
       </div>
       ${recording && device.features.includes('audio') && html`<${AudioMeter} device=${device} />`}
 
-      <div class=${`monitor ${portrait ? 'portrait' : ''} ${guideDrag != null ? 'guide-moving' : ''}`}>
+      <div class=${`monitor ${portrait ? 'portrait' : ''}`}>
         ${viewing
           ? html`<img class="still" src=${`/photo/${viewing.id}/${photoView.index}`} alt=${shotName(viewing, photoView.index)} />`
           : selected
@@ -1427,23 +1436,28 @@ function Bay({ state, device, letter, t, compact, onStart, onStop, onPhoto, onTr
             ></video>`
           : html`<${LiveView} device=${device} />`}
         ${guideBox &&
-        html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${boxWidth ? { ...guideBox, left: `${50 + guideShift * 100}%` } : guideBox}>
+        html`<div class=${`guide ${guideBox.height ? 'wide' : ''}`} style=${guideBox}>
           <span>${state.settings.guide}</span>
         </div>`}
-        ${lines.horizontal.map((y) => html`<div class="guide-line horizontal" style=${{ top: `${y}%` }}></div>`)}
-        ${lines.vertical.map((x) => html`<div class="guide-line vertical" style=${{ left: `${x}%` }}></div>`)}
-        ${guideGrabs.map(
-          (x) => html`<div
-            class=${`guide-grab ${selected && !viewing ? 'over-player' : ''}`}
-            style=${{ left: `${x}%` }}
-            title=${tr('guide.dragTitle')}
-            onPointerDown=${guideDown}
-            onPointerMove=${guideMove}
-            onPointerUp=${guideUp}
-            onPointerCancel=${guideUp}
-            onDblClick=${() => saveGuideShift(0)}
-          ></div>`,
-        )}
+        ${state.settings.guideLines &&
+        html`${guideSides.map(({ dir, at }) => html`<div class=${`guide-line ${dir}`} style=${at}></div>`)}
+          <div class="guide-line center vertical" style=${{ left: pct(center.x), top: pct(edges.top), bottom: pct(1 - edges.bottom) }}></div>
+          <div class="guide-line center horizontal" style=${{ top: pct(center.y), left: pct(edges.left), right: pct(1 - edges.right) }}></div>
+          <div class=${`guide-grabs ${selected && !viewing ? 'over-player' : ''}`}>
+            ${guideSides.map(
+              ({ side, dir, at }) => html`<div
+                class=${`guide-grab ${dir}`}
+                data-side=${side}
+                style=${at}
+                title=${tr('guide.dragTitle')}
+                onPointerDown=${(e) => guideDown(e, side)}
+                onPointerMove=${guideMove}
+                onPointerUp=${guideUp}
+                onPointerCancel=${guideUp}
+                onDblClick=${() => saveEdges(moveGuideEdge(edges, side, GUIDE_EDGES[side]))}
+              ></div>`,
+            )}
+          </div>`}
         ${shooting && html`<${PhotoOverlay} e=${shooting} t=${t} />`}
       </div>
       ${viewing

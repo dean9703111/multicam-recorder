@@ -197,19 +197,19 @@ async function doubleClick(selector) {
 }
 
 const KEYS = { p: [80, 'KeyP'], r: [82, 'KeyR'], Enter: [13, 'Enter'], Escape: [27, 'Escape'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], Home: [36, 'Home'], End: [35, 'End'] };
-// 按住滑鼠左鍵從一個元素的中心水平拖 dx 像素再放開
-async function dragBy(selector, dx) {
+// 按住滑鼠左鍵從一個元素上拖 dx、dy 像素再放開。at 是從元素的哪裡抓（寬、高的比例，預設正中間）
+async function dragBy(selector, dx, dy = 0, at = [0.5, 0.5]) {
   const box = await evaluate(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) return null;
     el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    return { x: r.x + r.width * ${at[0]}, y: r.y + r.height * ${at[1]} };
   })()`);
   assert.ok(box, `畫面上找不到 ${selector}`);
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', buttons: 1, clickCount: 1 });
-  for (let i = 1; i <= 4; i++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + (dx * i) / 4, y: box.y, button: 'left', buttons: 1 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + dx, y: box.y, button: 'left', clickCount: 1 });
+  for (let i = 1; i <= 4; i++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + (dx * i) / 4, y: box.y + (dy * i) / 4, button: 'left', buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + dx, y: box.y + dy, button: 'left', clickCount: 1 });
 }
 
 async function press(key) {
@@ -608,116 +608,146 @@ uiTest('burst viewer: previous and next are at least 28×28, and arrow keys, Hom
   assert.equal(await evaluate(`document.querySelector('.photo-caption .step-btn').getAttribute('aria-disabled')`), 'true', '第一張時上一張要標成按不了');
 });
 
-uiTest('guide lines: 10% in from the top and bottom plus a center line on both portrait and landscape monitors, see-through, and the switch turns them off', async () => {
+// 每台監看區裡面（不含 1px 的邊框，畫面就在這裡）的大小，和四條輔助線、兩條中心線的位置（像素，相對畫面的左上角）
+const measureGuides = () =>
+  evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
+    const r0 = m.getBoundingClientRect();
+    const x0 = r0.x + m.clientLeft, y0 = r0.y + m.clientTop;
+    const line = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2 - x0, y: r.y + r.height / 2 - y0, w: r.width, h: r.height }; };
+    const all = (sel) => [...m.querySelectorAll(sel)].map(line);
+    const [left, right] = all('.guide-line.vertical:not(.center)');
+    const [top, bottom] = all('.guide-line.horizontal:not(.center)');
+    const styles = [...m.querySelectorAll('.guide-line')].map((l) => getComputedStyle(l));
+    return {
+      portrait: m.classList.contains('portrait'),
+      w: m.clientWidth,
+      h: m.clientHeight,
+      left, right, top, bottom,
+      centerX: all('.guide-line.center.vertical')[0],
+      centerY: all('.guide-line.center.horizontal')[0],
+      colors: styles.map((s) => s.backgroundColor),
+      pointerEvents: styles.map((s) => s.pointerEvents),
+    };
+  })`);
+// 中心線要在左右、上下兩條的正中間
+const assertCentered = (m, at) => {
+  const x = (m.left.x + m.right.x) / 2;
+  const y = (m.top.y + m.bottom.y) / 2;
+  assert.ok(Math.abs(m.centerX.x - x) <= 1, `${at}：直的中心線應該在左右兩條的正中間（${x.toFixed(1)}px），結果 ${m.centerX.x.toFixed(1)}px`);
+  assert.ok(Math.abs(m.centerY.y - y) <= 1, `${at}：橫的中心線應該在上下兩條的正中間（${y.toFixed(1)}px），結果 ${m.centerY.y.toFixed(1)}px`);
+};
+
+uiTest('guide lines: one on each side 10% in plus centered cross lines, on both portrait and landscape monitors, see-through, and the switch turns them off', async () => {
   await reset();
   await useLanguage('zh-TW');
   await settings({ guideLines: true });
-  // 每台監看區裡面（不含 1px 的邊框，畫面就在這裡）的大小，和輔助線的中心位置（像素，相對畫面的左上角）
-  const measure = () =>
-    evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
-      const r0 = m.getBoundingClientRect();
-      const box = { x: r0.x + m.clientLeft, y: r0.y + m.clientTop, width: m.clientWidth, height: m.clientHeight };
-      const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2 - box.x, y: r.y + r.height / 2 - box.y, w: r.width, h: r.height }; };
-      const lines = [...m.querySelectorAll('.guide-line')];
-      const style = lines[0] && getComputedStyle(lines[0]);
-      return {
-        portrait: m.classList.contains('portrait'),
-        w: box.width,
-        h: box.height,
-        horizontal: lines.filter((l) => l.classList.contains('horizontal')).map(center),
-        vertical: lines.filter((l) => l.classList.contains('vertical')).map(center),
-        color: style?.backgroundColor,
-        pointerEvents: style?.pointerEvents,
-      };
-    })`);
-  await waitForPage('兩台監看區都有三條輔助線', `[...document.querySelectorAll('.bay .monitor')].every((m) => m.querySelectorAll('.guide-line').length === 3)`);
-  const monitors = await measure();
+  await waitForPage('兩台監看區都有四條輔助線和兩條中心線', `[...document.querySelectorAll('.bay .monitor')].every((m) => m.querySelectorAll('.guide-line').length === 6)`);
+  const monitors = await measureGuides();
   assert.deepEqual(monitors.map((m) => m.portrait).sort(), [false, true], '一台直拿、一台橫拿都要測到');
   for (const m of monitors) {
     const at = m.portrait ? '直拿' : '橫拿';
-    assert.equal(m.horizontal.length, 2, `${at}：應該有上下兩條橫線`);
-    assert.equal(m.vertical.length, 1, `${at}：應該有一條直線`);
-    const [top, bottom] = m.horizontal.map((l) => l.y).sort((a, b) => a - b);
-    assert.ok(Math.abs(top - m.h * 0.1) <= 1.5, `${at}：上橫線應該離上緣 10%（${(m.h * 0.1).toFixed(1)}px），結果 ${top.toFixed(1)}px`);
-    assert.ok(Math.abs(bottom - m.h * 0.9) <= 1.5, `${at}：下橫線應該離下緣 10%（${(m.h * 0.9).toFixed(1)}px），結果 ${bottom.toFixed(1)}px`);
-    assert.ok(Math.abs(m.vertical[0].x - m.w / 2) <= 1.5, `${at}：直線應該在正中間（${(m.w / 2).toFixed(1)}px），結果 ${m.vertical[0].x.toFixed(1)}px`);
-    for (const l of m.horizontal) assert.ok(Math.abs(l.w - m.w) <= 1, `${at}：橫線應該橫跨整個監看區`);
-    assert.ok(Math.abs(m.vertical[0].h - m.h) <= 1, `${at}：直線應該從上到下`);
-    const alpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(m.color ?? '')?.[1] ?? 1);
-    assert.ok(alpha > 0 && alpha < 1, `${at}：輔助線應該是半透明的，結果顏色是 ${m.color}`);
-    assert.equal(m.pointerEvents, 'none', `${at}：輔助線不能擋住播放器的按鈕`);
+    for (const [name, got, want] of [['左', m.left.x, m.w * 0.1], ['右', m.right.x, m.w * 0.9], ['上', m.top.y, m.h * 0.1], ['下', m.bottom.y, m.h * 0.9]]) {
+      assert.ok(Math.abs(got - want) <= 1.5, `${at}：${name}邊的線應該離邊 10%（${want.toFixed(1)}px），結果 ${got.toFixed(1)}px`);
+    }
+    for (const l of [m.top, m.bottom]) assert.ok(Math.abs(l.w - m.w) <= 1, `${at}：橫線應該橫跨整個監看區`);
+    for (const l of [m.left, m.right]) assert.ok(Math.abs(l.h - m.h) <= 1, `${at}：直線應該從上到下`);
+    assertCentered(m, at);
+    for (const color of m.colors) {
+      const alpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(color)?.[1] ?? 1);
+      assert.ok(alpha > 0 && alpha < 1, `${at}：輔助線應該是半透明的，結果顏色是 ${color}`);
+    }
+    assert.ok(m.pointerEvents.every((v) => v === 'none'), `${at}：畫出來的線不能擋住播放器的按鈕`);
   }
 
-  // 從錄影設定的開關關掉，兩台的線都要消失；再打開又回來
+  // 從錄影設定的開關關掉，兩台的線都要消失，也沒有東西可以抓；再打開又回來
   const lineSwitch = `[...document.querySelectorAll('.spec-menu [role=switch]')].find((s) => s.textContent.includes('輔助線'))`;
   await click('.spec-picker');
   await waitForPage('錄影設定打開、有輔助線的開關', `${lineSwitch}?.getAttribute('aria-checked') === 'true'`);
   await evaluate(`${lineSwitch}.setAttribute('data-test', 'guide-lines')`);
   await click('[data-test=guide-lines]');
   await waitFor('輔助線關掉', async () => (await serverState()).settings.guideLines === false);
-  await waitForPage('監看區上的輔助線都消失', `!document.querySelector('.bay .monitor .guide-line')`);
+  await waitForPage('監看區上的輔助線都消失', `!document.querySelector('.bay .monitor .guide-line, .bay .monitor .guide-grab')`);
   await click('[data-test=guide-lines]');
   await waitFor('輔助線打開', async () => (await serverState()).settings.guideLines === true);
-  await waitForPage('輔助線回來了', `document.querySelectorAll('.bay .monitor .guide-line').length === 6`);
+  await waitForPage('輔助線回來了', `document.querySelectorAll('.bay .monitor .guide-line').length === 12`);
   await press('Escape');
 });
 
-uiTest('the framing guide drags sideways with the center line, per phone, stops at the edge of the frame, and a double-click centers it', async () => {
+uiTest('each of the four guide lines drags on its own, the center lines stay halfway, per phone, and a double-click resets a line', async () => {
   await reset();
   await useLanguage('zh-TW');
-  const before = (await serverState()).settings;
-  await settings({ guide: '9:16', guideLines: true });
-  // 每台監看區裡面（不含邊框）的寬度，輔助框的左右邊、中間直線、上下橫線的位置（像素，相對畫面的左上角），和抓得到的地方有幾個
-  const measure = () =>
-    evaluate(`[...document.querySelectorAll('.bay .monitor')].map((m) => {
-      const r0 = m.getBoundingClientRect();
-      const x0 = r0.x + m.clientLeft, y0 = r0.y + m.clientTop;
-      const box = m.querySelector('.guide:not(.wide)')?.getBoundingClientRect();
-      const line = m.querySelector('.guide-line.vertical').getBoundingClientRect();
-      return {
-        portrait: m.classList.contains('portrait'),
-        w: m.clientWidth,
-        box: box ? { left: box.left - x0, right: box.right - x0 } : null,
-        line: line.x + line.width / 2 - x0,
-        horizontal: [...m.querySelectorAll('.guide-line.horizontal')].map((l) => { const r = l.getBoundingClientRect(); return r.y + r.height / 2 - y0; }),
-        grabs: m.querySelectorAll('.guide-grab').length,
-      };
-    })`);
-  const land = (list) => list.find((m) => !m.portrait);
-  const port = (list) => list.find((m) => m.portrait);
-  await waitForPage('橫拿那台有 9:16 的輔助框', `!!document.querySelector('.bay .monitor:not(.portrait) .guide')`);
-  const start = await measure();
-  assert.equal(land(start).grabs, 3, '橫拿：中間線和輔助框的左右兩邊都抓得到');
-  assert.equal(port(start).grabs, 1, '直拿的 9:16 就是整個畫面，只有中間線可以拖');
-  assert.ok(Math.abs((land(start).box.left + land(start).box.right) / 2 - land(start).w / 2) <= 1.5, '一開始輔助框在正中間');
-
-  // 抓著輔助框的右邊往右拖 80 px：框和中間線一起移 80 px，上下的橫線不動，另一台也不動
+  await settings({ guideLines: true });
+  await waitForPage('橫拿那台有四條線可以抓', `document.querySelectorAll('.bay .monitor:not(.portrait) .guide-grab').length === 4`);
+  const land = async () => (await measureGuides()).find((m) => !m.portrait);
+  const port = async () => (await measureGuides()).find((m) => m.portrait);
   const landDevice = (await serverState()).devices.find((d) => d.status.orientation !== 'portrait');
-  const shiftNow = async () => (await serverState()).devices.find((d) => d.id === landDevice.id).guideShift;
-  await evaluate(`(() => { const g = document.querySelectorAll('.bay .monitor:not(.portrait) .guide-grab'); g[0].setAttribute('data-test', 'grab-center'); g[2].setAttribute('data-test', 'grab-right'); })()`);
-  await dragBy('[data-test=grab-right]', 80);
-  await waitFor('位移存進電腦', async () => Math.abs((await shiftNow()) - 80 / land(start).w) < 0.004);
-  const moved = await measure();
-  assert.ok(Math.abs(land(moved).line - (land(start).line + 80)) <= 2, `中間線應該跟著右移 80 px，結果移了 ${(land(moved).line - land(start).line).toFixed(1)} px`);
-  assert.ok(Math.abs(land(moved).box.left - (land(start).box.left + 80)) <= 2 && Math.abs(land(moved).box.right - (land(start).box.right + 80)) <= 2, '輔助框的左右兩邊應該一起右移 80 px');
-  assert.ok(Math.abs((land(moved).box.left + land(moved).box.right) / 2 - land(moved).line) <= 1.5, '中間線應該還在輔助框的正中間');
-  assert.deepEqual(land(moved).horizontal.map(Math.round), land(start).horizontal.map(Math.round), '上下的橫線不應該動');
-  assert.ok(Math.abs(port(moved).line - port(start).line) <= 0.5, '另一台的中間線不應該跟著動');
-  // 存好、控制台收到新的狀態之後，位置不會跳回去
-  await sleep(600);
-  assert.ok(Math.abs(land(await measure()).line - land(moved).line) <= 1, '存好之後輔助線應該留在放開的位置');
+  const saved = async () => (await serverState()).devices.find((d) => d.id === landDevice.id).guideEdges;
+  const grab = (side) => `.bay .monitor:not(.portrait) .guide-grab[data-side=${side}]`;
+  const names = { left: '左', right: '右', top: '上', bottom: '下' };
+  const pos = (m) => ({ left: m.left.x, right: m.right.x, top: m.top.y, bottom: m.bottom.y });
+  const portBefore = await port();
 
-  // 抓著中間線一路往右拖：輔助框停在畫面的右邊，不會出去
-  await dragBy('[data-test=grab-center]', 3000);
-  await waitFor('位移停在最右邊', async () => (await shiftNow()) > 0.33);
-  const edge = land(await measure());
-  assert.ok(Math.abs(edge.box.right - edge.w) <= 1.5, `輔助框的右邊應該貼齊畫面的右邊（${edge.w}px），結果 ${edge.box.right.toFixed(1)}px`);
+  // 四條各拖一次：只有那一條動，中心線跟著留在正中間。從線的四分之一處抓，避開和別條線交叉的地方
+  for (const [side, dx, dy] of [['left', 90, 0], ['right', -40, 0], ['top', 0, 50], ['bottom', 0, -20]]) {
+    const before = await land();
+    await dragBy(grab(side), dx, dy, dx ? [0.5, 0.25] : [0.25, 0.5]);
+    const size = dx ? before.w : before.h;
+    const want = (pos(before)[side] + dx + dy) / size;
+    await waitFor(`${names[side]}邊的位置存進電腦`, async () => Math.abs(((await saved())?.[side] ?? -1) - want) < 0.006);
+    await sleep(600); // 控制台收到新的狀態之後，線不能跳回去
+    const after = await land();
+    for (const s of Object.keys(names)) {
+      const expected = pos(before)[s] + (s === side ? dx + dy : 0);
+      assert.ok(Math.abs(pos(after)[s] - expected) <= 2, `拖${names[side]}邊時，${names[s]}邊應該在 ${expected.toFixed(1)}px，結果 ${pos(after)[s].toFixed(1)}px`);
+    }
+    assertCentered(after, `拖完${names[side]}邊`);
+  }
+  assert.deepEqual(pos(await port()), pos(portBefore), '另一台的輔助線不應該跟著動');
 
-  // 點兩下回到正中間
-  await doubleClick('[data-test=grab-center]');
-  await waitFor('位移回到 0', async () => (await shiftNow()) === 0);
-  await waitForPage('輔助框回到正中間', `(() => { const m = document.querySelector('.bay .monitor:not(.portrait)'); const l = m.querySelector('.guide-line.vertical').getBoundingClientRect(); const r = m.getBoundingClientRect(); return Math.abs(l.x + l.width / 2 - (r.x + r.width / 2)) <= 1.5; })()`);
-  await settings({ guide: before.guide, guideLines: before.guideLines });
+  // 往外拖過頭停在畫面的邊；往裡拖過頭停在對面那條前面，不會交叉
+  await dragBy(grab('right'), 3000, 0, [0.5, 0.6]);
+  await waitFor('右邊停在畫面的邊', async () => (await saved()).right === 1);
+  await dragBy(grab('top'), 0, 3000, [0.25, 0.5]);
+  await waitFor('上邊停在下邊前面', async () => { const e = await saved(); return Math.abs(e.bottom - e.top - 0.05) < 0.001; });
+
+  // 每一條點兩下都回到原位（右邊在畫面的邊上，抓取範圍有一半在外面，先拖回來再點）
+  await dragBy(grab('right'), -30, 0, [0.25, 0.25]);
+  await waitFor('右邊拖得回來', async () => (await saved()).right < 1);
+  for (const side of ['top', 'left', 'right', 'bottom']) await doubleClick(grab(side));
+  await waitFor('四條都回到原位', async () => JSON.stringify(await saved()) === JSON.stringify({ left: 0.1, right: 0.9, top: 0.1, bottom: 0.9 }));
+  await waitForPage('中心線回到畫面正中間', `(() => { const m = document.querySelector('.bay .monitor:not(.portrait)'); const r = m.getBoundingClientRect(); const v = m.querySelector('.guide-line.center.vertical').getBoundingClientRect(); const h = m.querySelector('.guide-line.center.horizontal').getBoundingClientRect(); return Math.abs(v.x + v.width / 2 - (r.x + r.width / 2)) <= 1.5 && Math.abs(h.y + h.height / 2 - (r.y + r.height / 2)) <= 1.5; })()`);
+});
+
+uiTest('while a clip plays, the guide lines stay visible but the bottom one leaves the player controls clickable', async () => {
+  await reset();
+  await settings({ guideLines: true });
+  const bay = '.bay:has(.monitor:not(.portrait))';
+  const ready = `${bay} .clip:not(.photo-item):has(.clip-rename) .clip-open`;
+  if (!(await evaluate(`!!document.querySelector(${JSON.stringify(ready)})`))) {
+    // 單獨跑這一項時還沒有影片，先錄一小段
+    await api('POST', '/api/record/start', {});
+    await waitFor('開始錄了', async () => (await serverState()).files.some((f) => f.state === 'recording'), 30_000);
+    await sleep(1500);
+    await api('POST', '/api/record/stop', {});
+    await waitForPage('有傳完的影片', `!!document.querySelector(${JSON.stringify(ready)})`, 60_000);
+  }
+  // 上、下兩條線的四分之一處，滑鼠點下去會點到什麼
+  const under = (side) =>
+    evaluate(`(() => {
+      const m = document.querySelector('${bay} .monitor');
+      m.scrollIntoView({ block: 'center' });
+      const r = m.querySelector('.guide-grab[data-side=${side}]').getBoundingClientRect();
+      const el = document.elementFromPoint(r.x + r.width / 4, r.y + r.height / 2);
+      return el.classList.contains('guide-grab') ? 'grab' : el.tagName;
+    })()`);
+  if (await evaluate(`!!document.querySelector('${bay} .monitor video')`)) await click(`${bay} .monitor-caption .btn-link:last-child`);
+  await waitForPage('看即時畫面', `!document.querySelector('${bay} .monitor video')`);
+  assert.equal(await under('bottom'), 'grab', '看即時畫面時，下面那條線抓得到');
+  await click(ready);
+  await waitForPage('影片放上來', `!!document.querySelector('${bay} .monitor video')`);
+  assert.equal(await under('bottom'), 'VIDEO', '播影片時，下面那條線不能擋住播放器的按鈕');
+  assert.equal(await under('top'), 'grab', '播影片時，上面那條線還是抓得到');
+  assert.equal(await evaluate(`document.querySelectorAll('${bay} .monitor .guide-line').length`), 6, '播影片時六條線都還看得到');
 });
 
 uiTest('the dashboard had no script errors', () => {

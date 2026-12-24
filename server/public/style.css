@@ -1769,7 +1769,7 @@ kbd {
   border-width: 1.5px 0;
 }
 
-/* 輔助線：上下各離邊 10% 一條橫線、正中間一條直線，半透明，不擋操作（播放器的按鈕照樣按得到） */
+/* 輔助線：上下左右各一條，半透明，不擋操作 */
 .guide-line {
   position: absolute;
   z-index: 2;
@@ -1791,38 +1791,69 @@ kbd {
   transform: translateX(-50%);
 }
 
-/* 拖輔助框、中間線時抓的地方：比線寬才好抓。播影片時讓出下面播放器的按鈕 */
+/* 中心線：在四條輔助線圍起來的範圍裡畫十字，用顏色和可以拖的四條分開 */
+.guide-line.center {
+  background: rgba(89, 194, 255, 0.95);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.guide-line.center.vertical {
+  width: 2px;
+}
+
+.guide-line.center.horizontal {
+  height: 2px;
+}
+
+/* 拖輔助線時抓的地方：比線寬才好抓 */
+.guide-grabs {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* 播影片時下面讓給播放器的按鈕：線照樣看得到，但不能從那裡抓 */
+.guide-grabs.over-player {
+  clip-path: inset(0 0 76px);
+}
+
 .guide-grab {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 3;
-  width: 16px;
-  transform: translateX(-50%);
-  cursor: ew-resize;
+  pointer-events: auto;
   touch-action: none;
 }
 
-.guide-grab.over-player {
-  bottom: 76px;
+.guide-grab.vertical {
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.guide-grab.horizontal {
+  left: 0;
+  right: 0;
+  height: 16px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
 }
 
 .guide-grab::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 3px;
-  transform: translateX(-50%);
-  background: var(--cyan);
+  inset: 0 6.5px;
+  background: #fff;
   opacity: 0;
   transition: opacity 0.12s;
 }
 
-/* 滑到其中一條上只亮那一條；拖的時候三條一起亮，看得出是一起動的 */
-.guide-grab:hover::after,
-.monitor.guide-moving .guide-grab::after {
+.guide-grab.horizontal::after {
+  inset: 6.5px 0;
+}
+
+.guide-grab:hover::after {
   opacity: 0.9;
 }
 

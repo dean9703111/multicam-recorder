@@ -1,7 +1,7 @@
 package dev.multicam.recorder
 
 // 預覽上的輔助線（純計算，不碰畫面）：上下各離邊 10% 一條橫線、正中間一條直線。
-// 和控制台的 server/public/guide.js 畫在同樣的位置；直拿、橫拿都以預覽的寬高來算
+// 控制台（server/public/guide.js）的四條線可以拖，這裡的不會跟著動；直拿、橫拿都以預覽的寬高來算
 object GuideLines {
     const val INSET = 0.1f // 離上下邊的距離，佔畫面高度的比例
 

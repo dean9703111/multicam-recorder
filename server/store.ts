@@ -32,6 +32,14 @@ export interface Project {
   endedAt?: number;
 }
 
+// 離左緣（left、right）、上緣（top、bottom）的距離，佔畫面寬、高的比例，0～1
+export interface GuideEdges {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export interface Device {
   id: string;
   token: string;
@@ -39,7 +47,7 @@ export interface Device {
   name: string; // 顯示名稱，也用在檔名
   pairedAt: number;
   zoom?: number; // 變焦倍率，手機連上時套用
-  guideShift?: number; // 監看區的輔助框和中間線往右移了多少（畫面寬度的比例，負的往左），沒有就是正中間
+  guideEdges?: GuideEdges; // 監看區上四條輔助線的位置，沒有就是還沒拖過（預設在 public/guide.js 的 GUIDE_EDGES）
   address?: string; // 配對時手機連的電腦位址（例如 192.168.1.20:8787），電腦的 IP 換了就要重新配對
   fileLimitBytes?: number; // 這支手機單一影片的大小上限（碰到過才知道），開始前會提醒
 }

@@ -121,7 +121,7 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
 - `npm run check`（[`tools/check.ts`](../tools/check.ts)）：控制台 JS 的語法、三套中英文字串的鍵有沒有對齊、各處的版本號和網站日期是否一致，以及 README、網站寫的簽章憑證指紋。英文少了某一句時控制台會退回顯示中文，不會出錯，所以要靠這個擋下來。
 - `npm run test:photo`（[`tools/photo.test.mjs`](../tools/photo.test.mjs)）：拍照的規則，例如連拍張數（每 0.5 秒、連拍 5 秒是 10 張，最多 20 張）、每一張的拍攝時間、照片大小的上限、設定檢查、檔名和狀態的變化，美顏每一級的數值和設定檢查。
 - `npm run test:capture`（[`tools/capture.test.mjs`](../tools/capture.test.mjs)）：控制台的錄影、拍照規則（[`server/public/capture.js`](../server/public/capture.js)），例如拍照中的手機不能開始錄影、按鈕按不了時快捷鍵要說的原因、拍照進度、閃光提醒和美顏標籤什麼時候顯示、哪幾台不支援美顏、看連拍時的按鍵。
-- `npm run test:guide`（[`tools/guide.test.mjs`](../tools/guide.test.mjs)）：監看區上的構圖輔助（[`server/public/guide.js`](../server/public/guide.js)），例如輔助線在上下 10%、中間 50%，直拿橫拿都一樣，關掉時沒有線；輔助框貼齊的方向；輔助框往左右拖時中間線跟著移、最多移到貼齊畫面的邊、靠近正中間會吸回去。
+- `npm run test:guide`（[`tools/guide.test.mjs`](../tools/guide.test.mjs)）：監看區上的構圖輔助（[`server/public/guide.js`](../server/public/guide.js)），例如四條輔助線預設離邊 10%；拖一條時其他三條不動，中心線留在兩條的正中間；最多拖到畫面的邊，不會和對面那條交叉；輔助框貼齊的方向。
 - `cd android && ./gradlew :app:testDebugUnitTest`（[`app/src/test/`](../android/app/src/test/kotlin/dev/multicam/recorder/BeautyMathTest.kt)）：App 裡不用手機的純計算，例如美顏數值的範圍、EXIF 方向、美顏後畫面的檢查（上下顛倒、整張黑的），和輔助線在直拿、橫拿時的位置（`GuideLinesTest.kt`）。
 - `npm run test:ui`（[`tools/ui.test.mjs`](../tools/ui.test.mjs)）：自己開伺服器、兩支模擬手機和無頭 Chrome（Edge、Chromium 也可以，`CHROME_PATH` 可以指定），實際操作控制台，大約 1 分鐘：
   - 頂列在 1280～1920 寬、中英文、閒置／拍照中／錄影中都排成一列，拍照中按鈕不會移動。用最寬的內容量：專案名稱很長、兩個人像設定、閃光提醒和美顏都開著。
@@ -131,8 +131,9 @@ npm run fake-phone -- --model "Pixel 11 Pro" --tone 660 --orientation portrait
   - 按下拍照時監看區從剛錄好的影片切回即時畫面；拍照中開始錄影灰掉，按 `P`、`R` 只跳一則提醒，`Esc` 取消。
   - 不倒數時沒有「閃光提醒」標籤，選單裡的開關灰掉並說明原因。
   - 看連拍時上一張、下一張至少 28×28，方向鍵、`Home`、`End` 能換張，到頭尾時焦點不會跑掉。
-  - 直拿、橫拿兩台的監看區都有輔助線：橫線在高度的 10% 和 90%、直線在正中間，半透明、不擋按鈕；從錄影規格的開關關掉、再打開。
-  - 抓著輔助框的邊往右拖，框和中間線一起移、上下的橫線和另一台不動，放開後存進電腦；一路拖到底時框停在畫面的邊；點兩下回到正中間。
+  - 直拿、橫拿兩台的監看區都有上下左右四條輔助線（離邊 10%）和置中的中心線，半透明、不擋按鈕；從錄影規格的開關關掉、再打開。
+  - 四條輔助線各拖一次：只有那一條動，中心線留在正中間，另一台不動，放開後存進電腦；拖過頭時停在畫面的邊或對面那條前面；點兩下回到原位。
+  - 播影片時輔助線還看得到，但不會擋住播放器下面的按鈕。
   - 頁面上沒有程式錯誤。
 
   找不到瀏覽器時，在自己的電腦上跳過，在 CI 上算失敗。
